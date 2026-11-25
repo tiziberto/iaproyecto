@@ -21,7 +21,7 @@ from rx_torax.training.model import build_model, to_input
 
 DEFAULTS = {'architecture': 'densenet121', 'pretrained': True, 'epochs': 15, 'patience': 4, 'batch_size': 32,
             'learning_rate': 1e-4, 'weight_decay': 1e-4, 'augmentation': True, 'repeat_positives': 1, 'seed': 42,
-            'device': 'auto'}
+            'device': 'auto', 'accumulation_steps': 1}
 
 
 def load_config(path, output=None):
@@ -35,7 +35,7 @@ def load_config(path, output=None):
         raise ValueError(f"Configuración: faltan {sorted(required-given.keys())}; "
                          f"claves desconocidas {sorted(given.keys()-required-set(DEFAULTS))}")
     config = DEFAULTS | given
-    for name in ['epochs', 'patience', 'batch_size', 'repeat_positives']:
+    for name in ['epochs', 'patience', 'batch_size', 'repeat_positives', 'accumulation_steps']:
         if not isinstance(config[name], int) or config[name] < 1:
             raise ValueError(f'{name} debe ser un entero positivo')
     if Path(config['output']).exists():
@@ -97,20 +97,26 @@ def predict_logits(model, images, indices, mean, std, batch_size, device):
 
 
 def train_epoch(model, images, labels, indices, mean, std, optimizer, config, device, rng, generator):
+    """Una pasada por train. Con accumulation_steps > 1, cada paso del optimizador junta el gradiente de varios
+    lotes chicos: ve batch_size × accumulation_steps imágenes, como un lote grande que no entra en memoria."""
     model.train()
     order = rng.permutation(indices)
     total = 0.0
-    for start in range(0, len(order), config['batch_size']):
-        chosen = order[start:start + config['batch_size']]
-        batch = batch_of(images, chosen, device)
-        if config['augmentation']:
-            batch = augment(batch, generator)
-        target = torch.from_numpy(labels[chosen].astype(np.float32)).to(device)
+    step = config['batch_size'] * config['accumulation_steps']
+    for start in range(0, len(order), step):
+        group = order[start:start + step]
         optimizer.zero_grad()
-        loss = F.binary_cross_entropy_with_logits(model(to_input(batch, mean, std)).squeeze(1), target)
-        loss.backward()
+        for offset in range(0, len(group), config['batch_size']):
+            chosen = group[offset:offset + config['batch_size']]
+            batch = batch_of(images, chosen, device)
+            if config['augmentation']:
+                batch = augment(batch, generator)
+            target = torch.from_numpy(labels[chosen].astype(np.float32)).to(device)
+            loss = F.binary_cross_entropy_with_logits(model(to_input(batch, mean, std)).squeeze(1), target)
+            # Promedio sobre todo el grupo, igual que la pérdida de un lote de len(group) imágenes.
+            (loss * (len(chosen) / len(group))).backward()
+            total += loss.item() * len(chosen)
         optimizer.step()
-        total += loss.item() * len(chosen)
     return total / len(order)
 
 

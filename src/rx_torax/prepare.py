@@ -1,4 +1,8 @@
-"""CLI: rx-preparar --config configs/chexpert.json."""
+"""CLI: rx-preparar --config configs/chexpert.json, o rx-preparar --desde <carpeta> --tamaño 384 --salida <carpeta>.
+
+Con --desde no se vuelve a auditar ni a separar: se toman las mismas imágenes, pacientes y etiquetas de una
+preparación existente, en el mismo orden, y se vuelven a leer los originales a otra resolución.
+"""
 
 import argparse
 import csv
@@ -102,6 +106,105 @@ def write_json(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
 
+def train_statistics(rows, size):
+    """Media y desvío de los píxeles de train, después de redimensionar. Nunca usa val ni test."""
+    total, squared, count = 0.0, 0.0, 0
+    for row in rows:
+        image = transform(Path(row['image_path']), size, row['pixel_hash']).astype(np.float64)
+        total += float(image.sum())
+        squared += float(np.square(image).sum())
+        count += image.size
+    mean = total / count
+    return mean, float(np.sqrt(max(0.0, squared / count - mean * mean)))
+
+
+def export_images(path, rows, size, normalization, mean, std, label=''):
+    array = np.lib.format.open_memmap(path, mode='w+', dtype=np.float32, shape=(len(rows), size, size))
+    try:
+        for i, row in enumerate(rows):
+            image = transform(Path(row['image_path']), size, row['pixel_hash'])
+            if normalization == 'zscore':
+                image = (image - mean) / std
+            array[i] = image
+            if label and (i + 1) % 2000 == 0:
+                print(f'{label}: {i + 1} de {len(rows)}', flush=True)
+        array.flush()
+    finally:
+        # Cerrar el mapping también en Windows antes de renombrar/eliminar.
+        array._mmap.close()
+        del array
+
+
+def preprocessing_stats(normalization, mean, std, size):
+    return {'normalization': normalization, 'train_mean': mean, 'train_std': std,
+            'statistics_source': 'train_only_after_resize_and_padding', 'image_size': size,
+            'grayscale': True, 'resize': 'bilinear_preserve_aspect_black_padding',
+            'unit_scale': 'uint8/255 or uint16/65535', 'shape': 'N,H,W', 'dtype': 'float32'}
+
+
+def staged(output):
+    """Carpeta temporal junto a la salida; se renombra al final, así nunca queda una preparación a medias."""
+    output.parent.mkdir(parents=True, exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix=output.name + '.preparing-', dir=output.parent)).resolve()
+
+
+def discard(stage, output):
+    if stage.exists():
+        if stage.parent != output.parent.resolve() or not stage.name.startswith(output.name + '.preparing-'):
+            raise RuntimeError('Ruta temporal inesperada; no se elimina')
+        shutil.rmtree(stage)
+
+
+def check_space(stage, images, size):
+    needed = images * size * size * 4
+    if shutil.disk_usage(stage).free < needed * 1.1:
+        raise ValueError(f'Espacio insuficiente; arrays necesitan aproximadamente {needed/2**30:.2f} GiB')
+
+
+def resize_prepared(source, size, output):
+    """Las mismas imágenes, pacientes y etiquetas que `source`, en el mismo orden, a otra resolución.
+
+    Cada original se vuelve a leer y se verifica con el hash de píxeles de la auditoría. Los CSV, las etiquetas
+    y las exclusiones se copian sin cambios; la media y el desvío se recalculan con train a la nueva resolución.
+    """
+    source, output = Path(source), Path(output)
+    if not 8 <= size <= 2048:
+        raise ValueError('El tamaño debe estar entre 8 y 2048')
+    if output.exists():
+        raise ValueError(f'La salida ya existe: {output}')
+    config = json.loads((source / 'config.json').read_text(encoding='utf-8'))
+    report = json.loads((source / 'report.json').read_text(encoding='utf-8'))
+    splits = {}
+    for name in NAMES:
+        with (source / f'{name}.csv').open(newline='', encoding='utf-8-sig') as stream:
+            splits[name] = list(csv.DictReader(stream))
+        if [int(r['array_index']) for r in splits[name]] != list(range(len(splits[name]))):
+            raise ValueError(f'{source / name}.csv no está en el orden de los arrays')
+    stage = staged(output)
+    try:
+        check_space(stage, sum(len(rows) for rows in splits.values()), size)
+        print(f'Calculando estadísticas solo sobre train a {size}x{size}...', flush=True)
+        mean, std = train_statistics(splits['train'], size)
+        for name in NAMES:
+            export_images(stage / f'X_{name}.npy', splits[name], size, config['normalization'], mean, std, name)
+            for file in (f'y_{name}.npy', f'{name}.csv'):
+                shutil.copy2(source / file, stage / file)
+            print(f'{name}: {len(splits[name])} imágenes exportadas', flush=True)
+        for file in ('exclusiones.csv', 'labels.json'):
+            shutil.copy2(source / file, stage / file)
+        origin = {'folder': str(source), 'image_size': config['image_size']}
+        write_json(stage / 'config.json', config | {'image_size': size, 'output': str(output), 'derived_from': origin})
+        write_json(stage / 'preprocessing.json', preprocessing_stats(config['normalization'], mean, std, size))
+        write_json(stage / 'report.json', report | {'created_at_utc': datetime.now(timezone.utc).isoformat(),
+                                                    'project_version': __version__, 'python': sys.version,
+                                                    'derived_from': origin, 'image_size': size})
+        stage.rename(output)
+    finally:
+        discard(stage, output)
+    print(f'Preparación terminada: {output}', flush=True)
+    return output
+
+
 def prepare(config_path):
     config = load_config(config_path)
     records, exclusions, source_count = read_metadata(config)
@@ -118,28 +221,15 @@ def prepare(config_path):
             write_csv(diagnostic, exclusions)
         print(f'No se exportaron conjuntos. Diagnóstico de auditoría: {diagnostic}', file=sys.stderr)
         raise
-    output.parent.mkdir(parents=True, exist_ok=True)
-    stage = Path(tempfile.mkdtemp(prefix=output.name + '.preparing-', dir=output.parent)).resolve()
+    stage = staged(output)
     try:
         size = config['image_size']
-        estimated_bytes = sum(len(rows) for rows in splits.values()) * size * size * 4
-        if shutil.disk_usage(stage).free < estimated_bytes * 1.1:
-            raise ValueError(f'Espacio insuficiente; arrays necesitan aproximadamente {estimated_bytes/2**30:.2f} GiB')
-        total, squared, count = 0.0, 0.0, 0
+        check_space(stage, sum(len(rows) for rows in splits.values()), size)
         print('Calculando estadísticas solo sobre train...', flush=True)
-        for row in splits['train']:
-            image = transform(Path(row['image_path']), size, row['pixel_hash']).astype(np.float64)
-            total += float(image.sum())
-            squared += float(np.square(image).sum())
-            count += image.size
-        mean = total / count
-        std = float(np.sqrt(max(0.0, squared / count - mean * mean)))
+        mean, std = train_statistics(splits['train'], size)
         if config['normalization'] == 'zscore' and std < 1e-8:
             raise ValueError('Train tiene varianza nula; no se puede estandarizar')
-        stats = {'normalization': config['normalization'], 'train_mean': mean, 'train_std': std,
-                 'statistics_source': 'train_only_after_resize_and_padding', 'image_size': size,
-                 'grayscale': True, 'resize': 'bilinear_preserve_aspect_black_padding',
-                 'unit_scale': 'uint8/255 or uint16/65535', 'shape': 'N,H,W', 'dtype': 'float32'}
+        stats = preprocessing_stats(config['normalization'], mean, std, size)
         report = {'created_at_utc': datetime.now(timezone.utc).isoformat(),
                   'project_version': __version__, 'python': sys.version,
                   'dependencies': {p: importlib.metadata.version(p) for p in ['numpy', 'Pillow']},
@@ -154,19 +244,7 @@ def prepare(config_path):
                                  'No repetition, augmentation, outlier deletion or label imputation.']}
         for name in NAMES:
             rows = splits[name]
-            array = np.lib.format.open_memmap(stage / f'X_{name}.npy', mode='w+', dtype=np.float32,
-                                               shape=(len(rows), size, size))
-            try:
-                for i, row in enumerate(rows):
-                    image = transform(Path(row['image_path']), size, row['pixel_hash'])
-                    if config['normalization'] == 'zscore':
-                        image = (image - mean) / std
-                    array[i] = image
-                array.flush()
-            finally:
-                # Cerrar el mapping también en Windows antes de renombrar/eliminar.
-                array._mmap.close()
-                del array
+            export_images(stage / f'X_{name}.npy', rows, size, config['normalization'], mean, std)
             np.save(stage / f'y_{name}.npy', np.array([r['target'] for r in rows], dtype=np.int64), allow_pickle=False)
             exported = [dict(r, array_index=i) for i, r in enumerate(rows)]
             write_csv(stage / f'{name}.csv', exported)
@@ -190,20 +268,25 @@ def prepare(config_path):
                                          'note': 'Negativo para el hallazgo no significa radiografía normal.'})
         stage.rename(output)
     finally:
-        if stage.exists():
-            if stage.parent != output.parent.resolve() or not stage.name.startswith(output.name + '.preparing-'):
-                raise RuntimeError('Ruta temporal inesperada; no se elimina')
-            shutil.rmtree(stage)
+        discard(stage, output)
     print(f'Preparación terminada: {output}', flush=True)
     return output
 
 
 def main():
     parser = argparse.ArgumentParser(description='Preparar radiografías para clasificación binaria, sin entrenar.')
-    parser.add_argument('--config', required=True, help='JSON; rutas relativas al directorio de ejecución')
+    parser.add_argument('--config', help='JSON; rutas relativas al directorio de ejecución')
+    parser.add_argument('--desde', type=Path, help='Preparación existente cuyas imágenes y partición se reutilizan')
+    parser.add_argument('--tamaño', type=int, help='Lado en píxeles de la nueva preparación (con --desde)')
+    parser.add_argument('--salida', type=Path, help='Carpeta nueva (con --desde)')
     args = parser.parse_args()
+    if bool(args.config) == bool(args.desde) or (args.desde and not (args.tamaño and args.salida)):
+        parser.error('usar --config, o --desde con --tamaño y --salida')
     try:
-        prepare(args.config)
+        if args.desde:
+            resize_prepared(args.desde, args.tamaño, args.salida)
+        else:
+            prepare(args.config)
     except (ValueError, OSError, KeyError, TypeError, csv.Error) as error:
         parser.exit(2, f'ERROR: {error}\n')
 

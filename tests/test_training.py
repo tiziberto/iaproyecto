@@ -10,7 +10,8 @@ import numpy as np
 import torch
 
 from rx_torax.evaluation.metrics import best_threshold, binary_metrics, roc_auc, trivial_baselines
-from rx_torax.training.train import DEFAULTS, augment, load_config, repeat_positive_indices, train
+from rx_torax.training.train import (DEFAULTS, augment, load_config, repeat_positive_indices, train,
+                                     train_epoch)
 
 
 class MetricsTests(unittest.TestCase):
@@ -118,6 +119,23 @@ class TrainingTests(unittest.TestCase):
         path.write_text(json.dumps({'data': 'd', 'output': str(self.root / 'x'), 'lr': 1}), encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'lr'):
             load_config(path)
+
+    def test_accumulating_small_batches_equals_one_large_batch(self):
+        rng = np.random.default_rng(1)
+        images = rng.random((12, 8, 8), dtype=np.float32)
+        labels = np.array([1, 0] * 6)
+        results = []
+        for batch_size, steps in ((12, 1), (4, 3), (5, 3)):
+            torch.manual_seed(0)
+            model = torch.nn.Sequential(torch.nn.Flatten(), torch.nn.Linear(3 * 8 * 8, 1))
+            optimizer = torch.optim.SGD(model.parameters(), lr=0.5)
+            config = DEFAULTS | {'batch_size': batch_size, 'accumulation_steps': steps, 'augmentation': False}
+            loss = train_epoch(model, images, labels, np.arange(12), 0.5, 0.25, optimizer, config, torch.device('cpu'),
+                               np.random.default_rng(0), torch.Generator().manual_seed(0))
+            results.append((loss, torch.cat([p.detach().flatten() for p in model.parameters()])))
+        for loss, weights in results[1:]:
+            self.assertAlmostEqual(loss, results[0][0], places=6)
+            self.assertTrue(torch.allclose(weights, results[0][1], atol=1e-6))
 
     def test_augment_keeps_shape_range_and_varies_per_image(self):
         batch = torch.rand(4, 64, 64)

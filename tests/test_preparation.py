@@ -13,7 +13,7 @@ from PIL import Image
 from rx_torax.data.metadata import audit, read_metadata
 from rx_torax.demo import generate
 from rx_torax.data.splits import follow_up_bin, quotas, select_balanced
-from rx_torax.prepare import load_config, prepare
+from rx_torax.prepare import load_config, prepare, resize_prepared
 from rx_torax.preprocessing.images import read_image, transform
 
 
@@ -70,6 +70,37 @@ class PreparationTests(unittest.TestCase):
             self.assertEqual((out/f'X_{name}.npy').read_bytes(), (repeated/f'X_{name}.npy').read_bytes())
         with self.assertRaisesRegex(ValueError, 'ya existe'):
             self.run_pipeline()
+
+    def test_resize_keeps_images_patients_and_labels(self):
+        out = self.run_pipeline()
+        bigger = resize_prepared(out, 48, self.root / 'grande')
+        for name in ('train', 'val', 'test'):
+            self.assertEqual((out / f'{name}.csv').read_bytes(), (bigger / f'{name}.csv').read_bytes())
+            self.assertEqual((out / f'y_{name}.npy').read_bytes(), (bigger / f'y_{name}.npy').read_bytes())
+            small = np.load(out / f'X_{name}.npy')
+            large = np.load(bigger / f'X_{name}.npy')
+            self.assertEqual(large.shape, (len(small), 48, 48))
+            # Misma imagen en la misma fila: la versión grande, achicada, se parece a la original.
+            reduced = large.reshape(len(large), 16, 3, 16, 3).mean(axis=(2, 4))
+            original = small.reshape(len(small), 16, 2, 16, 2).mean(axis=(2, 4))
+            self.assertLess(float(np.abs(reduced - original).mean()), 0.05)
+        stats = json.loads((bigger / 'preprocessing.json').read_text(encoding='utf-8'))
+        train = np.load(bigger / 'X_train.npy')
+        self.assertEqual(stats['image_size'], 48)
+        self.assertAlmostEqual(stats['train_mean'], float(train.mean(dtype=np.float64)), places=6)
+        config = json.loads((bigger / 'config.json').read_text(encoding='utf-8'))
+        self.assertEqual((config['image_size'], config['derived_from']['image_size']), (48, 32))
+        with self.assertRaisesRegex(ValueError, 'ya existe'):
+            resize_prepared(out, 48, bigger)
+
+    def test_resize_refuses_an_image_that_changed(self):
+        out = self.run_pipeline()
+        with (out / 'val.csv').open(newline='', encoding='utf-8') as stream:
+            path = Path(next(csv.DictReader(stream))['image_path'])
+        Image.fromarray(np.zeros((40, 40), dtype=np.uint8)).save(path)
+        with self.assertRaisesRegex(ValueError, 'cambió'):
+            resize_prepared(out, 48, self.root / 'grande')
+        self.assertFalse((self.root / 'grande').exists())
 
     def test_bad_labels_files_and_duplicates_are_accounted(self):
         rows = self.rows()
