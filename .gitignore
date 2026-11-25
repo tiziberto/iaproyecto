@@ -33,6 +33,8 @@ venv/
 !/models/*/evaluacion_*/report.json
 # Puntaje, etiqueta y paciente de cada imagen evaluada: rx-recalcular rehace las métricas sin NIH.
 !/models/*/evaluacion_*/predicciones_*.csv
+# Validación reponderada a la mezcla de estudios previos del test (rx-reponderar).
+!/models/*/evaluacion_*/reponderada.json
 
 # Material de la cátedra: queda local, no es parte del proyecto.
 /Slides/
