@@ -35,7 +35,7 @@ Este documento se escribió y se commiteó antes de entrenar la primera variante
 
 | # | Cambio | Estado |
 |---|---|---|
-| 1 | Resolución 384×384 en lugar de 224×224 | En curso |
+| 1 | Resolución 384×384 en lugar de 224×224 | Hecha: no mejora (F1 reponderado 0,788 contra 0,791 de B) |
 | 2 | Pesos preentrenados en radiografías (CheXpert o MIMIC; nunca NIH) | Pendiente |
 | 3 | Negativas difíciles como en C, con todas las positivas de B | Pendiente |
 | 4 | Ensamble con las semillas de Martin o la red de Marcos | Pendiente |
@@ -46,4 +46,19 @@ Un ángulo costofrénico borrado es un detalle chico, que a 224×224 puede perde
 
 - **Datos:** `rx-preparar --desde data/processed/nih_effusion_pa_modelo_b_v1 --tamaño 384` vuelve a leer las 28.797 radiografías originales de B, verifica cada una con su hash de píxeles y las lleva a 384×384. Los CSV, las etiquetas y la partición son idénticos a los de B; la media y el desvío se recalculan con train. Los arrays pesan unos 17 GB y quedan fuera de git y de iCloud, en `~/rx_datos/`, con un enlace en `data/processed/nih_effusion_pa_modelo_b_384`.
 - **Entrenamiento:** `configs/modelo_b_384.json`. DenseNet121 a 384 con lotes de 32 no entra en una MacBook Air M4 de 16 GB, así que se usan lotes de 8 con acumulación de gradiente de 4: cada paso del optimizador ve 32 imágenes, como en B. Lo único que cambia además de la resolución es que la normalización por lotes (BatchNorm) calcula sus estadísticas con 8 imágenes en lugar de 32.
-- **Costo:** unos 80 minutos por época en la MacBook Air, contra 16 de B.
+- **Costo:** unos 39 minutos por época en la MacBook Air, contra 16 de B. Entrenó 6 épocas (casi 4 horas): la mejor fue la 2 y las 4 siguientes no mejoraron. Para evaluar a 384 se usa `rx-evaluar --lote 16`, porque los lotes de 64 que usa por defecto no entran en 16 GB a esta resolución.
+
+**Resultado en validación:**
+
+| Modelo | Mejor época | AUC | F1 (umbral de val) | Umbral reponderado | F1 reponderado (IC 95%) | AUC reponderada |
+|---|---|---|---|---|---|---|
+| B, 224×224 | 1 | 0,905 | 0,800 (0,414) | 0,523 | 0,791 (0,752 a 0,825) | 0,895 |
+| 384×384 | 2 | 0,905 | 0,810 (0,421) | 0,421 | 0,788 (0,748 a 0,826) | 0,892 |
+
+Diferencia pareada por paciente, 384 menos B:
+- **Validación reponderada** (`rx-reponderar`): F1 −0,002 (IC 95% −0,024 a +0,020) y AUC −0,003.
+- **Validación sin reponderar** (`rx-comparar`, en `models/comparacion_val_b_384`):
+  - F1 +0,010 (−0,006 a +0,026) y AUC −0,000 (−0,009 a +0,008).
+  - El modelo a 384 cambia recall por especificidad: 5,2 puntos menos de recall y 6,9 más de especificidad.
+
+**Conclusión:** a 384×384 el modelo no separa mejor las clases, porque la AUC es la misma que con B. El +0,010 de F1 sin reponderar sale de otro punto de corte entre recall y especificidad, y desaparece con la mezcla de estudios previos del test. Más resolución, sola, no acerca a 0,80, así que esta variante no se elige para test.

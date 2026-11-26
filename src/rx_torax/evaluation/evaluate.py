@@ -205,7 +205,7 @@ def save_examples(path, images, labels, scores, threshold, findings, per_kind=5)
     plt.close(figure)
 
 
-def evaluate(model_dir, split='val', data=None, device='auto'):
+def evaluate(model_dir, split='val', data=None, device='auto', batch_size=64):
     model_dir = Path(model_dir)
     output = model_dir / f'evaluacion_{split}'
     if output.exists():
@@ -217,7 +217,7 @@ def evaluate(model_dir, split='val', data=None, device='auto'):
     images, labels, indices = load_split(data, split)
     rows = load_rows(data, split, labels)
     started = time.perf_counter()
-    scores = score(artifact, model, images, indices, device)
+    scores = score(artifact, model, images, indices, device, batch_size)
     seconds = time.perf_counter() - started
     threshold = artifact['threshold']
     patients = np.array([r['patient_id'] for r in rows])
@@ -259,8 +259,12 @@ def main():
     parser.add_argument('--conjunto', choices=['val', 'test'], default='val')
     parser.add_argument('--datos', type=Path, help='Carpeta preparada; por defecto, la usada para entrenar')
     parser.add_argument('--dispositivo', default='auto')
+    parser.add_argument('--lote', type=int, default=64,
+                        help='Imágenes por lote al predecir; a 384×384 en 16 GB conviene 16')
     args = parser.parse_args()
-    report = evaluate(args.modelo, args.conjunto, args.datos, args.dispositivo)
+    if args.lote < 1:
+        parser.error('--lote tiene que ser un entero positivo')
+    report = evaluate(args.modelo, args.conjunto, args.datos, args.dispositivo, args.lote)
     print(json.dumps({'metrics': report['metrics'], 'intervals_95': report['intervals_95']}, indent=2))
 
 
