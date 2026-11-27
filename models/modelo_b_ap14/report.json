@@ -1,0 +1,102 @@
+{
+  "created_at": "2026-11-27T21:50:12.230673+00:00",
+  "config": {
+    "architecture": "densenet121",
+    "pretrained": true,
+    "epochs": 15,
+    "patience": 4,
+    "batch_size": 32,
+    "learning_rate": 0.0001,
+    "weight_decay": 0.0001,
+    "augmentation": true,
+    "repeat_positives": 3,
+    "seed": 42,
+    "device": "auto",
+    "accumulation_steps": 1,
+    "multilabel": true,
+    "data": "data/processed/nih_effusion_modelo_b_ap14",
+    "output": "models/modelo_b_ap14"
+  },
+  "limit": null,
+  "device": "mps",
+  "versions": {
+    "torch": "2.15.0",
+    "torchvision": "0.29.2",
+    "numpy": "2.3.5"
+  },
+  "train_images": 41410,
+  "train_samples_per_epoch": 56470,
+  "train_positive_fraction": 0.40003541703559414,
+  "outputs": [
+    "Atelectasis",
+    "Cardiomegaly",
+    "Consolidation",
+    "Edema",
+    "Effusion",
+    "Emphysema",
+    "Fibrosis",
+    "Hernia",
+    "Infiltration",
+    "Mass",
+    "Nodule",
+    "Pleural_Thickening",
+    "Pneumonia",
+    "Pneumothorax"
+  ],
+  "val_images": 1813,
+  "best_epoch": 2,
+  "epochs_run": 6,
+  "train_seconds": 9047.915789208026,
+  "val": {
+    "auc": 0.899217799188641,
+    "threshold": 0.5269379615783691,
+    "tp": 565,
+    "fp": 117,
+    "fn": 160,
+    "tn": 971,
+    "accuracy": 0.8472145615002757,
+    "precision": 0.8284457478005866,
+    "recall": 0.7793103448275862,
+    "specificity": 0.8924632352941176,
+    "f1": 0.8031272210376688
+  },
+  "val_threshold_0_5": {
+    "threshold": 0.5,
+    "tp": 569,
+    "fp": 123,
+    "fn": 156,
+    "tn": 965,
+    "accuracy": 0.846111417539989,
+    "precision": 0.8222543352601156,
+    "recall": 0.7848275862068965,
+    "specificity": 0.8869485294117647,
+    "f1": 0.803105151729005
+  },
+  "val_baselines": {
+    "always_positive": {
+      "threshold": 1.0,
+      "tp": 725,
+      "fp": 1088,
+      "fn": 0,
+      "tn": 0,
+      "accuracy": 0.3998896856039713,
+      "precision": 0.3998896856039713,
+      "recall": 1.0,
+      "specificity": 0.0,
+      "f1": 0.5713159968479118
+    },
+    "always_negative": {
+      "threshold": 1.0,
+      "tp": 0,
+      "fp": 0,
+      "fn": 725,
+      "tn": 1088,
+      "accuracy": 0.6001103143960287,
+      "precision": 0.0,
+      "recall": 0.0,
+      "specificity": 1.0,
+      "f1": 0.0
+    }
+  },
+  "note": "El umbral se eligió con val, así que estas métricas son optimistas. Test no se usó."
+}

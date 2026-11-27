@@ -31,8 +31,8 @@ class RecomputeTests(unittest.TestCase):
     def test_every_versioned_result_is_reproduced(self):
         evaluations = [key for key, r in self.results.items() if r['kind'] == 'evaluación']
         comparisons = [key for key, r in self.results.items() if r['kind'] == 'comparación']
-        self.assertEqual(len(evaluations), 15)
-        self.assertEqual(len(comparisons), 9)
+        self.assertEqual(len(evaluations), 16)
+        self.assertEqual(len(comparisons), 10)
         for key, result in self.results.items():
             with self.subTest(resultado=key):
                 self.assertEqual(result['mismatches'], [])
@@ -57,6 +57,7 @@ class RecomputeTests(unittest.TestCase):
         self.assertEqual(round(evaluation('modelo_b_dificiles', 'val')[0]['f1'], 3), 0.804)
         self.assertEqual(round(evaluation('modelo_d_efficientnet_b0', 'val')[0]['f1'], 3), 0.794)
         self.assertEqual(round(evaluation('ensamble_b_d', 'val')[0]['f1'], 3), 0.804)
+        self.assertEqual(round(evaluation('modelo_b_ap14', 'val')[0]['f1'], 3), 0.803)
         self.assertEqual(round(evaluation('modelo_d_efficientnet_b0', 'test')[0]['f1'], 3), 0.759)
         metrics, ranges = evaluation('ensamble_b_d', 'test')
         self.assertEqual(round(metrics['f1'], 3), 0.765)
@@ -71,7 +72,7 @@ class RecomputeTests(unittest.TestCase):
 
     def test_predictions_publish_score_label_and_patient(self):
         paths = sorted(MODELS.glob('*/evaluacion_*/predicciones_*.csv'))
-        self.assertEqual(len(paths), 15)
+        self.assertEqual(len(paths), 16)
         for path in paths:
             with self.subTest(archivo=str(path.relative_to(ROOT))):
                 rows = read_rows(path)

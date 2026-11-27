@@ -40,7 +40,7 @@ Este documento se escribió y se commiteó antes de entrenar la primera variante
 | 3 | Negativas difíciles como en C, con todas las positivas de B | Hecha: no mejora (F1 reponderado 0,789 contra 0,791 de B) |
 | 4 | Ensamble con las semillas de Martin o la red de Marcos | Hecha con la red de Marcos (modelo D): F1 reponderado 0,794 contra 0,791 de B, dentro del ruido. Elegida para test: F1 0,765 contra 0,744 de B |
 | 5 | Pesos de radiografías + 384, solo si la variante 2 supera a B | No corresponde: la variante 2 no supera a B |
-| 6 | Placas AP y los 14 hallazgos de NIH, decidida después de abrir el test | En curso |
+| 6 | Placas AP y los 14 hallazgos de NIH, decidida después de abrir el test | Hecha: no mejora (F1 reponderado 0,784 contra 0,791 de B y 0,794 del ensamble). El test no se vuelve a abrir |
 
 ### 1. Resolución 384×384
 
@@ -220,3 +220,37 @@ El ensamble quedó en F1 0,765 en test, con AUC 0,874. Para ver cuánto podía d
 - **Lo que hay que declarar:** la variante se decidió después de abrir el test, mirando el techo de F1 que se calculó con él.
 - **Costo:** bajar de iCloud unas 17.600 imágenes AP y entrenar alrededor de 3 horas (B tardó 1,3 horas con 30.810 muestras por época).
 - **Registro:** esta sección se escribió antes de exportar los datos nuevos y de entrenar.
+
+**Lo que pasó al exportar:**
+- 5 de las 18.821 imágenes elegidas repetían los píxeles de otra placa nueva y se descartaron al leerlas (`exclusiones_ampliacion.csv`, motivo `duplicate_image`). Entraron 3.422 positivas y 15.394 negativas.
+- Train quedó en 41.410 imágenes y 56.470 muestras por época, 5 menos que lo registrado arriba, con 2.905 pacientes nuevos en lugar de 2.906.
+- La verificación dio lo esperado:
+  - Val, test y `exclusiones.csv` tienen el mismo SHA-256 que los de B.
+  - Las primeras 22.594 filas de train (imágenes, etiquetas y CSV) son las de B.
+  - La columna Effusion de `y_train_hallazgos.npy` coincide con `y_train.npy`.
+  - Ningún paciente de train está en val o test, y no hay imágenes repetidas en train.
+- La lista de la preparación nueva está en `configs/nih_effusion_modelo_b_ap14.sha256`.
+- **Costo real:**
+  - Bajar de iCloud las 17.629 imágenes AP que no estaban en disco llevó 1 hora 45 minutos, y exportar, 5 minutos.
+  - El entrenamiento hizo 6 épocas de unos 25 minutos (2 horas 31 minutos). La mejor fue la 2.
+
+**Resultado en validación:**
+
+| Modelo | Mejor época | AUC | F1 (umbral de val) | Umbral reponderado | F1 reponderado (IC 95%) | AUC reponderada |
+|---|---|---|---|---|---|---|
+| B | 1 | 0,905 | 0,800 (0,414) | 0,523 | 0,791 (0,752 a 0,825) | 0,895 |
+| Ensamble de B y D | no aplica | 0,907 | 0,804 (0,509) | 0,573 | 0,794 (0,756 a 0,830) | 0,897 |
+| AP y 14 hallazgos | 2 | 0,899 | 0,803 (0,527) | 0,515 | 0,784 (0,743 a 0,819) | 0,883 |
+
+Diferencia pareada por paciente, variante 6 menos B:
+- **Validación reponderada** (`rx-reponderar`): F1 −0,007 (IC 95% −0,029 a +0,015) y AUC −0,012.
+- **Validación sin reponderar** (`rx-comparar`, en `models/comparacion_val_b_ap14`):
+  - F1 +0,003 (−0,015 a +0,021) y AUC −0,006 (−0,015 a +0,003).
+  - Cambia recall por especificidad: 7,6 puntos menos de recall (−10,0 a −5,4) y 8,1 más de especificidad (+6,2 a +9,9).
+
+**Conclusión:**
+- Sumar las placas AP y los 14 hallazgos no sube la AUC, que era lo que se buscaba. Baja de 0,905 a 0,899 sin reponderar, y de 0,895 a 0,883 con la mezcla del test.
+- El F1 reponderado queda en 0,784, por debajo de B (0,791) y del ensamble (0,794). Por la regla registrada, el test no se vuelve a abrir, y el resultado final de la mejora sigue siendo el del ensamble: F1 0,765 en test.
+- Como el modelo nuevo cambia recall por especificidad, igual que la variante 3 y el ensamble, mueve el punto de operación sin separar mejor las clases.
+- Como cambian dos cosas a la vez, no se sabe cuál pesa más.
+- Una explicación posible: val y test son solo placas PA, y las AP suelen venir de pacientes internados, acostados y con más dispositivos. Las AP casi duplican train, pero con imágenes de una población distinta de la que se evalúa.
