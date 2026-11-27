@@ -11,8 +11,10 @@ import numpy as np
 import torch
 
 from rx_torax.evaluation.compare import compare
-from rx_torax.evaluation.evaluate import bootstrap, evaluate
-from rx_torax.evaluation.metrics import at_prevalence, binary_metrics, roc_auc, roc_curve
+from rx_torax.evaluation.ensemble import ensemble
+from rx_torax.evaluation.evaluate import bootstrap, evaluate, read_rows
+from rx_torax.evaluation.metrics import at_prevalence, best_threshold, binary_metrics, roc_auc, roc_curve
+from rx_torax.evaluation.recompute import mismatches, recompute_evaluation
 from rx_torax.training.train import DEFAULTS, train
 
 
@@ -81,9 +83,9 @@ class EvaluationTests(unittest.TestCase):
         (data / 'labels.json').write_text(json.dumps({'target': 'Effusion'}), encoding='utf-8')
         return data
 
-    def model(self, name, data=None):
+    def model(self, name, data=None, seed=42):
         train(DEFAULTS | {'data': str(data or self.data), 'output': str(self.root / name), 'pretrained': False,
-                          'epochs': 2, 'batch_size': 4, 'device': 'cpu'})
+                          'epochs': 2, 'batch_size': 4, 'device': 'cpu', 'seed': seed})
         return self.root / name
 
     def test_test_uses_validation_threshold_and_runs_only_once(self):
@@ -143,6 +145,40 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual((report['split'], report['device']), ('test', 'None'))
         self.assertEqual(report['differences']['f1_diferencia'], 0.0)
         self.assertTrue((self.root / 'comparacion' / 'comparacion_test.png').is_file())
+
+    def test_ensemble_averages_saved_scores_and_reads_like_a_model(self):
+        first, second = self.model('a'), self.model('b', seed=1)
+        evaluate(first, 'val', device='cpu')
+        evaluate(second, 'val', device='cpu')
+        output = self.root / 'ensamble'
+        report = ensemble([first, second], output)
+        scores = [np.array([float(r['score']) for r in read_rows(path / 'evaluacion_val' / 'predicciones_val.csv')])
+                  for path in (first, second, output)]
+        labels = np.array([int(r['target']) for r in read_rows(output / 'evaluacion_val' / 'predicciones_val.csv')])
+        np.testing.assert_allclose(scores[2], (scores[0] + scores[1]) / 2)
+        self.assertEqual(report['threshold'], best_threshold(labels, scores[2]))
+        _, recomputed = recompute_evaluation(output / 'evaluacion_val')
+        self.assertEqual(mismatches(recomputed, report), [])
+        self.assertEqual(report['subgroups']['sexo_F']['images'], 4)
+        comparison = compare([first, output], self.root / 'comparacion', ['A', 'Ensamble'])
+        self.assertEqual(comparison['metrics']['Ensamble']['auc'], report['metrics']['auc'])
+        self.assertIn('ensemble', comparison['training']['Ensamble'])
+        with self.assertRaisesRegex(ValueError, 'ya existe'):
+            ensemble([first, second], output)
+
+    def test_ensemble_refuses_one_model_or_other_images(self):
+        first, second = self.model('a'), self.model('b', seed=1)
+        evaluate(first, 'val', device='cpu')
+        with self.assertRaisesRegex(ValueError, 'primero rx-evaluar'):
+            ensemble([first, second], self.root / 'ensamble')
+        evaluate(second, 'val', device='cpu')
+        with self.assertRaisesRegex(ValueError, 'al menos dos'):
+            ensemble([first], self.root / 'ensamble')
+        path = second / 'evaluacion_val' / 'predicciones_val.csv'
+        path.write_text(path.read_text(encoding='utf-8').replace('val_0.png', 'otra.png'), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'mismas imágenes'):
+            ensemble([first, second], self.root / 'ensamble')
+        self.assertFalse((self.root / 'ensamble').exists())
 
 
 if __name__ == '__main__':

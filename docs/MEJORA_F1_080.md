@@ -38,7 +38,7 @@ Este documento se escribió y se commiteó antes de entrenar la primera variante
 | 1 | Resolución 384×384 en lugar de 224×224 | Hecha: no mejora (F1 reponderado 0,788 contra 0,791 de B) |
 | 2 | Pesos preentrenados en radiografías: CheXpert (2a) y MIMIC-CXR (2b); nunca NIH | Hecha: no mejora (F1 reponderado 0,785 y 0,782 contra 0,791 de B) |
 | 3 | Negativas difíciles como en C, con todas las positivas de B | Hecha: no mejora (F1 reponderado 0,789 contra 0,791 de B) |
-| 4 | Ensamble con las semillas de Martin o la red de Marcos | Pendiente |
+| 4 | Ensamble con las semillas de Martin o la red de Marcos | Hecha con la red de Marcos (modelo D): F1 reponderado 0,794 contra 0,791 de B, dentro del ruido |
 | 5 | Pesos de radiografías + 384, solo si la variante 2 supera a B | No corresponde: la variante 2 no supera a B |
 
 ### 1. Resolución 384×384
@@ -135,3 +135,36 @@ Diferencia pareada por paciente, variante 3 menos B:
   - Cambia recall por especificidad: 6,1 puntos menos de recall (−8,4 a −3,9) y 6,8 más de especificidad (+5,0 a +8,7).
 
 **Conclusión:** con más negativas difíciles el modelo hace lo que se buscaba en los falsos positivos: la especificidad sube 6,8 puntos y el intervalo queda entero por encima de cero. Pero pierde casi lo mismo en recall, y la AUC no mejora (−0,008). Con la mezcla de estudios previos del test, el F1 queda igual que el de B (0,789 contra 0,791). La variante no supera a B y no se elige para test. Como solo llega a la mitad de las negativas difíciles que tiene el test, no descarta que la mezcla completa ayude, pero con los pacientes de train de B esa mezcla no se puede armar.
+
+### 4. Ensamble de B y D
+
+B y D usan las mismas imágenes y la misma receta, pero D es otra red: EfficientNet-B0, entrenada por Marcos García Mombello en su mejora ([`MarcouzisORG/iaproyecto-mejora`](https://github.com/MarcouzisORG/iaproyecto-mejora), rama `mejora`). Si las dos redes se equivocan en imágenes distintas, promediarlas puede separar mejor las clases que cada una sola. Las semillas de Martin, la otra opción de la tabla, no estaban publicadas.
+
+- **Modelos:** B (`models/modelo_b_densenet121_v1`) y D (`models/modelo_d_efficientnet_b0`). De D se copiaron, sin cambios, el reporte de entrenamiento, el historial y la evaluación de validación del commit `d266125` de esa rama. Sus predicciones de validación tienen SHA-256 `e70d818391a9b700833491185b271476a2c882d7a211d672d74322c16bc2f86d`. Sus pesos y su test no se bajaron.
+- **Verificación:** `rx-recalcular` rehace la evaluación de validación de D desde sus predicciones y llega a su reporte (F1 0,794, AUC 0,897, umbral 0,529). Las 1.813 imágenes, sus etiquetas y sus pacientes son los de B, en el mismo orden.
+- **Combinación:** el puntaje de cada imagen es la media de las dos probabilidades, con el mismo peso para cada red. No se ajustan pesos ni se entrena un modelo encima: lo único que se elige con validación es el umbral, como en todas las variantes.
+- **Herramienta:** `rx-ensamblar --modelos models/modelo_b_densenet121_v1 models/modelo_d_efficientnet_b0 --salida models/ensamble_b_d`. Lee las predicciones de validación que ya guardó `rx-evaluar`, así que no vuelve a predecir, no necesita GPU y sirve para redes de arquitecturas distintas. Deja la evaluación de validación con el mismo formato que `rx-evaluar`, así que `rx-reponderar`, `rx-comparar` y `rx-recalcular` la leen como a cualquier modelo.
+- **Regla:** la de todas las variantes. El ensamble se compara con B en la validación reponderada, con su umbral de máximo F1 reponderado.
+- **Lo que hay que declarar:**
+  - Marcos ya evaluó D en test: F1 0,759 contra 0,744 de B. D se eligió para el ensamble sabiendo ese resultado, y eso puede favorecer al ensamble en test aunque se elija solo con validación.
+  - Marcos eligió D entre D y E con esta misma validación, así que el F1 de D en validación es un poco optimista.
+  - Antes de escribir esta sección se midió la correlación entre los puntajes de B y D en validación: 0,94. Es alta, así que la ganancia del ensamble puede ser chica.
+- **Costo:** no hay entrenamiento. El ensamble se calcula en segundos a partir de las predicciones guardadas.
+- **Registro:** esta sección se escribió antes de calcular cualquier métrica del ensamble.
+
+**Resultado en validación:**
+
+| Modelo | AUC | F1 (umbral de val) | Umbral reponderado | F1 reponderado (IC 95%) | AUC reponderada |
+|---|---|---|---|---|---|
+| B, DenseNet121 | 0,905 | 0,800 (0,414) | 0,523 | 0,791 (0,752 a 0,825) | 0,895 |
+| D, EfficientNet-B0 | 0,897 | 0,794 (0,529) | 0,532 | 0,786 (0,745 a 0,822) | 0,886 |
+| Ensamble de B y D | 0,907 | 0,804 (0,509) | 0,573 | 0,794 (0,756 a 0,830) | 0,897 |
+
+Diferencia pareada por paciente, ensamble menos B:
+- **Validación reponderada** (`rx-reponderar`): F1 +0,004 (IC 95% −0,011 a +0,019) y AUC +0,002.
+- **Validación sin reponderar** (`rx-comparar`, en `models/comparacion_val_b_ensamble`):
+  - F1 +0,004 (−0,010 a +0,019) y AUC +0,002 (−0,002 a +0,006).
+  - Cambia recall por especificidad: 5,5 puntos menos de recall (−7,4 a −3,8) y 6,3 más de especificidad (+4,8 a +7,8).
+  - El ensamble y B clasifican distinto 116 de las 1.813 imágenes: el ensamble acierta 72 de ellas y B, 44.
+
+**Conclusión:** el ensamble es la única variante con F1 reponderado por encima del de B, pero por 0,004, y el intervalo de la diferencia incluye el cero. La AUC apenas sube (+0,002): las dos redes se equivocan casi en las mismas imágenes, como anticipaba la correlación de 0,94. D sola queda por debajo de B en validación (0,786 contra 0,791 reponderado), así que el ensamble no hereda la ventaja que D mostró en test.

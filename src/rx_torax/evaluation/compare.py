@@ -78,6 +78,15 @@ def read_history(model_dir):
         return [{key: float(value) for key, value in row.items()} for row in csv.DictReader(stream)]
 
 
+def training_summary(report):
+    """Épocas y tiempo de entrenamiento; un ensamble de rx-ensamblar no entrena y da sus modelos."""
+    if 'ensemble' in report:
+        return {'ensemble': report['ensemble']}
+    # Los reportes anteriores a repeat_positives usaban una muestra por imagen.
+    return ({key: report[key] for key in ('best_epoch', 'epochs_run', 'train_seconds', 'train_images')}
+            | {'train_samples_per_epoch': report.get('train_samples_per_epoch', report['train_images'])})
+
+
 def save_figure(path, labels, scored, histories, split):
     plt = pyplot()
     figure, axes = plt.subplots(1, 3, figsize=(15, 4.6))
@@ -150,11 +159,7 @@ def compare(model_dirs, output, names=None, device='auto', split='val'):
               'bootstrap': BOOTSTRAP | {'valid_rounds': valid_rounds},
               'disagreements': int(((s1 >= t1) != (s2 >= t2)).sum()),
               'only_first_right': int((right1 & ~right2).sum()), 'only_second_right': int((~right1 & right2).sum()),
-              # Los reportes anteriores a repeat_positives usaban una muestra por imagen.
-              'training': {name: {key: report[key] for key in ('best_epoch', 'epochs_run', 'train_seconds',
-                                                               'train_images')}
-                           | {'train_samples_per_epoch': report.get('train_samples_per_epoch', report['train_images'])}
-                           for name, report in zip(names, reports)},
+              'training': {name: training_summary(report) for name, report in zip(names, reports)},
               'correlation': float(np.corrcoef(s1, s2)[0, 1]),
               'note': ('Época y umbral se eligieron con val: los valores absolutos son optimistas; la diferencia es '
                        'pareada sobre las mismas imágenes y pacientes.') if split == 'val' else
@@ -164,8 +169,10 @@ def compare(model_dirs, output, names=None, device='auto', split='val'):
     if stage.exists():
         shutil.rmtree(stage)
     stage.mkdir(parents=True)
+    # Un ensamble no tiene historial de entrenamiento: solo aparece en la curva ROC.
     save_figure(stage / f'comparacion_{split}.png', labels, scored,
-                {name: read_history(path) for name, path in zip(names, model_dirs)}, split)
+                {name: read_history(path) for name, path in zip(names, model_dirs)
+                 if (path / 'historial.csv').is_file()}, split)
     (stage / 'report.json').write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
     stage.rename(output)
     return report

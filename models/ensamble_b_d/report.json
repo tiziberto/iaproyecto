@@ -1,0 +1,35 @@
+{
+  "created_at": "2026-11-27T13:17:09.596857+00:00",
+  "versions": {
+    "torch": "2.15.0",
+    "torchvision": "0.29.2",
+    "numpy": "2.3.5"
+  },
+  "config": {
+    "data": "data/processed/nih_effusion_pa_modelo_b_v1",
+    "output": "models/ensamble_b_d"
+  },
+  "ensemble": {
+    "models": [
+      "models/modelo_b_densenet121_v1",
+      "models/modelo_d_efficientnet_b0"
+    ],
+    "combination": "media de las probabilidades, con el mismo peso para cada modelo",
+    "split": "val"
+  },
+  "threshold": 0.5091640055179596,
+  "val": {
+    "auc": 0.9069307809330629,
+    "threshold": 0.5091640055179596,
+    "tp": 580,
+    "fp": 137,
+    "fn": 145,
+    "tn": 951,
+    "accuracy": 0.8444567015995588,
+    "precision": 0.8089260808926081,
+    "recall": 0.8,
+    "specificity": 0.8740808823529411,
+    "f1": 0.8044382801664355
+  },
+  "note": "Sin entrenamiento: combina las predicciones de validación guardadas de cada modelo."
+}
