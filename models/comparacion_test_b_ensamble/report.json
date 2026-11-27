@@ -1,0 +1,113 @@
+{
+  "created_at": "2026-11-27T16:20:02.966645+00:00",
+  "split": "test",
+  "device": "None",
+  "versions": {
+    "torch": "2.15.0",
+    "torchvision": "0.29.2",
+    "numpy": "2.3.5"
+  },
+  "models": {
+    "B": "models/modelo_b_densenet121_v1",
+    "Ensamble": "models/ensamble_b_d"
+  },
+  "data": "data/processed/nih_effusion_pa_modelo_b_v1",
+  "images": 4390,
+  "patients": 1686,
+  "positives": 1756,
+  "metrics": {
+    "B": {
+      "auc": 0.8692388651643221,
+      "f1": 0.7435722411831627,
+      "recall": 0.9305239179954442,
+      "specificity": 0.6184510250569476,
+      "precision": 0.6191739295187572,
+      "threshold": 0.413917601108551,
+      "tp": 1634,
+      "fp": 1005,
+      "fn": 122,
+      "tn": 1629,
+      "accuracy": 0.7432801822323463
+    },
+    "Ensamble": {
+      "auc": 0.874335395035656,
+      "f1": 0.7648384673178061,
+      "recall": 0.8695899772209568,
+      "specificity": 0.7304479878511769,
+      "precision": 0.6826106392489942,
+      "threshold": 0.5729196965694427,
+      "tp": 1527,
+      "fp": 710,
+      "fn": 229,
+      "tn": 1924,
+      "accuracy": 0.7861047835990889
+    }
+  },
+  "difference": "Ensamble − B",
+  "differences": {
+    "auc_diferencia": 0.00509652987133391,
+    "f1_diferencia": 0.021266226134643462,
+    "recall_diferencia": -0.06093394077448744,
+    "specificity_diferencia": 0.11199696279422933,
+    "precision_diferencia": 0.06343670973023707
+  },
+  "intervals_95": {
+    "auc_diferencia": [
+      0.0020652882525792338,
+      0.008170894025677732
+    ],
+    "f1_diferencia": [
+      0.012705983146038902,
+      0.030077203436726634
+    ],
+    "recall_diferencia": [
+      -0.07367774758053827,
+      -0.0494182332316469
+    ],
+    "specificity_diferencia": [
+      0.0996554064688754,
+      0.12548218616831108
+    ],
+    "precision_diferencia": [
+      0.05371462387971735,
+      0.07400404509502964
+    ]
+  },
+  "probability_second_better": {
+    "auc_diferencia": 0.9995,
+    "f1_diferencia": 1.0,
+    "recall_diferencia": 0.0,
+    "specificity_diferencia": 1.0,
+    "precision_diferencia": 1.0
+  },
+  "bootstrap": {
+    "unit": "patient",
+    "rounds": 2000,
+    "seed": 42,
+    "valid_rounds": 2000
+  },
+  "disagreements": 404,
+  "only_first_right": 108,
+  "only_second_right": 296,
+  "training": {
+    "B": {
+      "best_epoch": 1,
+      "epochs_run": 5,
+      "train_seconds": 4724.805823333001,
+      "train_images": 22594,
+      "train_samples_per_epoch": 30810
+    },
+    "Ensamble": {
+      "ensemble": {
+        "models": [
+          "models/modelo_b_densenet121_v1",
+          "models/modelo_d_efficientnet_b0"
+        ],
+        "combination": "media de las probabilidades, con el mismo peso para cada modelo",
+        "split": "val"
+      }
+    }
+  },
+  "correlation": 0.9841123984008864,
+  "note": "Predicciones de la evaluación única de cada modelo; la diferencia es pareada sobre las mismas imágenes y pacientes."
+}

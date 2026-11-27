@@ -38,7 +38,7 @@ Este documento se escribió y se commiteó antes de entrenar la primera variante
 | 1 | Resolución 384×384 en lugar de 224×224 | Hecha: no mejora (F1 reponderado 0,788 contra 0,791 de B) |
 | 2 | Pesos preentrenados en radiografías: CheXpert (2a) y MIMIC-CXR (2b); nunca NIH | Hecha: no mejora (F1 reponderado 0,785 y 0,782 contra 0,791 de B) |
 | 3 | Negativas difíciles como en C, con todas las positivas de B | Hecha: no mejora (F1 reponderado 0,789 contra 0,791 de B) |
-| 4 | Ensamble con las semillas de Martin o la red de Marcos | Hecha con la red de Marcos (modelo D): F1 reponderado 0,794 contra 0,791 de B, dentro del ruido |
+| 4 | Ensamble con las semillas de Martin o la red de Marcos | Hecha con la red de Marcos (modelo D): F1 reponderado 0,794 contra 0,791 de B, dentro del ruido. Elegida para test: F1 0,765 contra 0,744 de B |
 | 5 | Pesos de radiografías + 384, solo si la variante 2 supera a B | No corresponde: la variante 2 no supera a B |
 
 ### 1. Resolución 384×384
@@ -168,3 +168,35 @@ Diferencia pareada por paciente, ensamble menos B:
   - El ensamble y B clasifican distinto 116 de las 1.813 imágenes: el ensamble acierta 72 de ellas y B, 44.
 
 **Conclusión:** el ensamble es la única variante con F1 reponderado por encima del de B, pero por 0,004, y el intervalo de la diferencia incluye el cero. La AUC apenas sube (+0,002): las dos redes se equivocan casi en las mismas imágenes, como anticipaba la correlación de 0,94. D sola queda por debajo de B en validación (0,786 contra 0,791 reponderado), así que el ensamble no hereda la ventaja que D mostró en test.
+
+## Test, una sola vez
+
+- **Variante elegida:** el ensamble de B y D, que tiene el mayor F1 en la validación reponderada (0,794). Se elige por la regla del protocolo, aunque su diferencia con B está dentro del ruido.
+- **Umbral:** 0,573, el de máximo F1 en la validación reponderada (`models/ensamble_b_d/evaluacion_val/reponderada.json`). Queda fijado antes de abrir el test.
+- **Herramienta:** el ensamble no tiene `modelo.pt`, así que en lugar de `rx-evaluar` se usa `rx-ensamblar --salida models/ensamble_b_d --conjunto test --umbral reponderado`. Lee las predicciones de test que ya guardaron B y D, promedia sus probabilidades y aplica el umbral fijo. No predice nada nuevo y se niega a correr dos veces.
+- **Predicciones de test de D:** se copiaron sin cambios del mismo commit `d266125`, con SHA-256 `3eac173fbcbdb0523dbae36b27c8e4dea7ebc2b0c8c4cdd6f32dbad8442dffcc`. `rx-recalcular` rehace su reporte (F1 0,759, AUC 0,868, umbral 0,529), y las 4.390 imágenes, sus etiquetas y sus pacientes son los de B, en el mismo orden.
+- **Objetivo y referencias:** F1 ≥ 0,80. En esta misma submuestra, B tiene F1 0,744 con su umbral de validación (0,414) y 0,755 con su umbral reponderado (0,523); D tiene 0,759.
+- **Comparación:** además del resultado del ensamble, se informa la diferencia pareada por paciente con B en test (`rx-comparar --conjunto test`), cada uno con el umbral que fijó en validación.
+- **Lo que hay que declarar:**
+  - B y D ya se habían evaluado en test, así que el ensamble combina predicciones de test que ya existían. Lo nuevo es solo la combinación y el umbral.
+  - Para verificar las predicciones de D se recalcularon sus métricas de test, que Marcos ya había publicado.
+  - Con la caída de B entre la validación reponderada y el test (0,791 contra 0,755), llegar a 0,80 es poco probable.
+- **Registro:** esta sección se escribió antes de calcular cualquier métrica del ensamble en test.
+
+**Resultado en test** (`models/ensamble_b_d/evaluacion_test`, 4.390 imágenes y 1.756 positivas):
+
+| Modelo | Umbral | F1 (IC 95%) | AUC (IC 95%) | Recall | Especificidad | Precisión |
+|---|---|---|---|---|---|---|
+| B, umbral de validación | 0,414 | 0,744 (0,726 a 0,761) | 0,869 (0,858 a 0,880) | 93,1% | 61,8% | 61,9% |
+| B, umbral reponderado | 0,523 | 0,755 | 0,869 | 90,4% | 67,4% | 64,9% |
+| D, umbral de validación | 0,529 | 0,759 (0,742 a 0,777) | 0,868 (0,857 a 0,879) | 86,1% | 72,9% | 67,9% |
+| Ensamble, umbral reponderado | 0,573 | 0,765 (0,747 a 0,781) | 0,874 (0,863 a 0,885) | 87,0% | 73,0% | 68,3% |
+
+Diferencia pareada por paciente, ensamble menos B:
+- **Con el umbral de validación de B** (`rx-comparar --conjunto test`, en `models/comparacion_test_b_ensamble`):
+  - F1 +0,021 (0,013 a 0,030) y AUC +0,005 (0,002 a 0,008).
+  - 6,1 puntos menos de recall (−7,4 a −4,9) y 11,2 más de especificidad (+10,0 a +12,6): los falsos positivos bajan de 1.005 a 710 y los falsos negativos suben de 122 a 229.
+  - Clasifican distinto 404 de las 4.390 imágenes: el ensamble acierta 296 de ellas y B, 108.
+- **Con el umbral reponderado de B (0,523):** F1 +0,009 (0,002 a 0,016). Se calculó con la misma función de `rx-comparar`, sobre las predicciones guardadas; no tiene carpeta propia.
+
+**Conclusión:** el ensamble mejora a B en test, con F1 0,765 contra 0,744 y un intervalo de la diferencia que queda entero por encima de cero, pero no llega a 0,80. Le faltan 0,035, y el extremo superior de su intervalo (0,781) también queda por debajo. De los +0,021, cerca de la mitad sale del umbral reponderado (B con ese umbral llega a 0,755) y la otra mitad de combinar las dos redes (+0,009). La AUC sube apenas, de 0,869 a 0,874, como anticipaba la pregunta del principio: con AUC cerca de 0,87 ningún umbral llega a 0,80. La validación reponderada anticipó bien el orden de la caída: 0,794 en validación y 0,765 en test para el ensamble, contra 0,791 y 0,755 para B. D sola, con su umbral de validación, queda en 0,759, cerca del ensamble; D se eligió sabiendo ese resultado, así que la ventaja del ensamble sobre B en test puede estar un poco favorecida.

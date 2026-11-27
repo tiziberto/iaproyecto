@@ -11,7 +11,7 @@ import numpy as np
 import torch
 
 from rx_torax.evaluation.compare import compare
-from rx_torax.evaluation.ensemble import ensemble
+from rx_torax.evaluation.ensemble import ensemble, ensemble_test
 from rx_torax.evaluation.evaluate import bootstrap, evaluate, read_rows
 from rx_torax.evaluation.metrics import at_prevalence, best_threshold, binary_metrics, roc_auc, roc_curve
 from rx_torax.evaluation.recompute import mismatches, recompute_evaluation
@@ -165,6 +165,37 @@ class EvaluationTests(unittest.TestCase):
         self.assertIn('ensemble', comparison['training']['Ensamble'])
         with self.assertRaisesRegex(ValueError, 'ya existe'):
             ensemble([first, second], output)
+
+    def test_ensemble_test_uses_a_threshold_fixed_on_validation_and_runs_once(self):
+        first, second = self.model('a'), self.model('b', seed=1)
+        evaluate(first, 'val', device='cpu')
+        evaluate(second, 'val', device='cpu')
+        output = self.root / 'ensamble'
+        ensemble([first, second], output)
+        with self.assertRaisesRegex(ValueError, 'primero rx-evaluar'):
+            ensemble_test(output, 'val')
+        evaluate(first, 'test', device='cpu')
+        evaluate(second, 'test', device='cpu')
+        with self.assertRaisesRegex(ValueError, 'primero rx-reponderar'):
+            ensemble_test(output, 'reponderado')
+        self.assertFalse((output / 'evaluacion_test').exists())
+        (output / 'evaluacion_val' / 'reponderada.json').write_text(
+            json.dumps({'reweighted_best_threshold': {'threshold': 0.37}}), encoding='utf-8')
+        report = ensemble_test(output, 'reponderado')
+        scores = [np.array([float(r['score']) for r in read_rows(path / 'evaluacion_test' / 'predicciones_test.csv')])
+                  for path in (first, second, output)]
+        labels = np.array([int(r['target']) for r in read_rows(output / 'evaluacion_test' / 'predicciones_test.csv')])
+        np.testing.assert_allclose(scores[2], (scores[0] + scores[1]) / 2)
+        self.assertEqual((report['split'], report['threshold']), ('test', 0.37))
+        expected = binary_metrics(labels, scores[2], 0.37)
+        self.assertEqual({k: report['metrics'][k] for k in expected}, expected)
+        _, recomputed = recompute_evaluation(output / 'evaluacion_test')
+        self.assertEqual(mismatches(recomputed, report), [])
+        self.assertEqual(report['subgroups']['sexo_F']['images'], 6)
+        with self.assertRaisesRegex(ValueError, 'ya existe'):
+            ensemble_test(output, 'val')
+        comparison = compare([first, output], self.root / 'comparacion', ['A', 'Ensamble'], split='test')
+        self.assertEqual(comparison['metrics']['Ensamble']['f1'], report['metrics']['f1'])
 
     def test_ensemble_refuses_one_model_or_other_images(self):
         first, second = self.model('a'), self.model('b', seed=1)
