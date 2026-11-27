@@ -36,9 +36,10 @@ Este documento se escribió y se commiteó antes de entrenar la primera variante
 | # | Cambio | Estado |
 |---|---|---|
 | 1 | Resolución 384×384 en lugar de 224×224 | Hecha: no mejora (F1 reponderado 0,788 contra 0,791 de B) |
-| 2 | Pesos preentrenados en radiografías (CheXpert o MIMIC; nunca NIH) | Pendiente |
+| 2 | Pesos preentrenados en radiografías: CheXpert (2a) y MIMIC-CXR (2b); nunca NIH | Hecha: no mejora (F1 reponderado 0,785 y 0,782 contra 0,791 de B) |
 | 3 | Negativas difíciles como en C, con todas las positivas de B | Pendiente |
 | 4 | Ensamble con las semillas de Martin o la red de Marcos | Pendiente |
+| 5 | Pesos de radiografías + 384, solo si la variante 2 supera a B | No corresponde: la variante 2 no supera a B |
 
 ### 1. Resolución 384×384
 
@@ -62,3 +63,34 @@ Diferencia pareada por paciente, 384 menos B:
   - El modelo a 384 cambia recall por especificidad: 5,2 puntos menos de recall y 6,9 más de especificidad.
 
 **Conclusión:** a 384×384 el modelo no separa mejor las clases, porque la AUC es la misma que con B. El +0,010 de F1 sin reponderar sale de otro punto de corte entre recall y especificidad, y desaparece con la mezcla de estudios previos del test. Más resolución, sola, no acerca a 0,80, así que esta variante no se elige para test.
+
+### 2. Pesos preentrenados en radiografías
+
+B parte de pesos de ImageNet, entrenados con fotos. Una red que ya vio cientos de miles de radiografías de tórax, con derrame entre sus etiquetas, podría separar mejor las clases.
+
+- **Pesos:** DenseNet121 del proyecto [torchxrayvision](https://github.com/mlmed/torchxrayvision) (release v1), en dos versiones: CheXpert (2a) y MIMIC-CXR (2b). Quedan afuera los entrenados con NIH, con RSNA (que usa imágenes de NIH) y el combinado que incluye NIH, porque las imágenes de test de este proyecto podrían estar entre las que vieron esos pesos. El SHA-256 de cada archivo original está en `src/rx_torax/training/xray_weights.py`.
+- **Conversión:** `rx-convertir-pesos --nombre chexpert --origen <archivo bajado>` lee el archivo original sin ejecutar nada fuera de las clases de PyTorch y de torchxrayvision, verifica su SHA-256 y guarda los pesos en `data/pesos/`. Los pesos originales esperan un canal y la red del proyecto recibe tres iguales, así que el primer filtro se reparte entre los tres: la red da lo mismo que la original, con una diferencia relativa de 2e-7 en las dos versiones.
+- **Entrada:** se escala como en torchxrayvision, de [0, 1] a [−1024, 1024], en lugar de usar la media y el desvío de train. Es parte del mismo cambio: son los valores con los que se entrenaron esos pesos.
+- **Chequeo sin entrenar:** el clasificador original de torchxrayvision, sobre 1.500 imágenes de train de B, separa Effusion con AUC 0,799 (CheXpert) y 0,794 (MIMIC). Con la escala o la conversión mal hechas daría cerca de 0,5. El chequeo usa imágenes de train, no de validación.
+- **Entrenamiento:** la receta de B a 224×224 (`configs/modelo_b_chexpert.json` y `configs/modelo_b_mimic.json`), con una capa final nueva, como en B, y toda la red reentrenada.
+- **Regla, fijada antes de entrenar:** entre 2a y 2b se queda la de mayor F1 en la validación reponderada. Si supera a B, se entrena además a 384×384 (variante 5), para ver si la resolución ayuda cuando la red parte de pesos de radiografías. Elegir entre dos fuentes de pesos con la misma validación agrega un poco de optimismo al ganador, y por eso se informan las dos.
+- **Registro:** esta sección, con la regla, se escribió antes de entrenar, pero se commiteó junto con los resultados, porque el commit esperaba aprobación.
+- **Costo:** entre 13 y 20 minutos por época en la MacBook Air, según la memoria libre (con otras aplicaciones abiertas la Mac usaba swap y tardaba más). CheXpert entrenó 7 épocas (2 horas 40 minutos) y MIMIC 10 (2 horas 16 minutos). Durante la primera época de CheXpert la Mac se suspendió unas 11 horas con la tapa cerrada y el entrenamiento siguió solo al despertarla: el resultado no cambia, solo el tiempo.
+
+**Resultado en validación:**
+
+| Modelo | Mejor época | AUC | F1 (umbral de val) | Umbral reponderado | F1 reponderado (IC 95%) | AUC reponderada |
+|---|---|---|---|---|---|---|
+| B, ImageNet | 1 | 0,905 | 0,800 (0,414) | 0,523 | 0,791 (0,752 a 0,825) | 0,895 |
+| 2a, CheXpert | 3 | 0,889 | 0,784 (0,420) | 0,420 | 0,785 (0,745 a 0,818) | 0,887 |
+| 2b, MIMIC-CXR | 6 | 0,883 | 0,785 (0,425) | 0,531 | 0,782 (0,742 a 0,818) | 0,877 |
+
+Diferencia pareada por paciente contra B:
+- **Validación reponderada** (`rx-reponderar`):
+  - CheXpert: F1 −0,006 (IC 95% −0,027 a +0,014) y AUC −0,008.
+  - MIMIC: F1 −0,009 (−0,031 a +0,012) y AUC −0,017.
+- **Validación sin reponderar** (`rx-comparar`, en `models/comparacion_val_b_chexpert` y `models/comparacion_val_b_mimic`):
+  - CheXpert: F1 −0,016 (−0,033 a +0,001) y AUC −0,016 (−0,026 a −0,006).
+  - MIMIC: F1 −0,015 (−0,033 a +0,002) y AUC −0,022 (−0,033 a −0,012).
+
+**Conclusión:** con la receta de B, partir de pesos de radiografías separa peor que partir de ImageNet. La AUC baja con las dos fuentes, y sin reponderar el intervalo queda entero por debajo de cero. Las dos llegan más tarde a su mejor época (3 y 6, contra 1 de B) y aun así quedan por debajo. Por la regla, la mejor de las dos es CheXpert, que no supera a B, así que no se entrena la variante 5 y ninguna de las dos se elige para test. No se probó otra receta para estos pesos (otra tasa de aprendizaje o capas congeladas), porque eso sería cambiar más de una cosa a la vez.

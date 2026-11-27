@@ -16,7 +16,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from rx_torax.evaluation.metrics import best_threshold, binary_metrics, roc_auc, trivial_baselines
-from rx_torax.training.model import build_model, to_input
+from rx_torax.training.model import build_model, check_pretrained, input_normalization, to_input
 
 
 DEFAULTS = {'architecture': 'densenet121', 'pretrained': True, 'epochs': 15, 'patience': 4, 'batch_size': 32,
@@ -38,6 +38,7 @@ def load_config(path, output=None):
     for name in ['epochs', 'patience', 'batch_size', 'repeat_positives', 'accumulation_steps']:
         if not isinstance(config[name], int) or config[name] < 1:
             raise ValueError(f'{name} debe ser un entero positivo')
+    check_pretrained(config['pretrained'])
     if Path(config['output']).exists():
         raise ValueError(f"La salida ya existe: {config['output']}. Usar otra ruta para conservar el experimento")
     return config
@@ -140,7 +141,7 @@ def train(config, limit=None):
     stage.mkdir(parents=True)
     preprocessing = json.loads((data / 'preprocessing.json').read_text(encoding='utf-8'))
     target_name = json.loads((data / 'labels.json').read_text(encoding='utf-8'))['target']
-    mean, std = preprocessing['train_mean'], preprocessing['train_std']
+    mean, std = input_normalization(config['pretrained'], preprocessing)
     images, labels, unique_indices = load_split(data, 'train', limit)
     indices = repeat_positive_indices(unique_indices, labels, config['repeat_positives'])
     val_images, val_labels, val_indices = load_split(data, 'val', limit)

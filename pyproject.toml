@@ -37,6 +37,7 @@ rx-reponderar = "rx_torax.evaluation.reweight:main"
 rx-predecir = "rx_torax.inference.predict:main"
 rx-probar = "rx_torax.inference.app:main"
 rx-verificar-datos = "rx_torax.data.checksums:main"
+rx-convertir-pesos = "rx_torax.training.xray_weights:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
