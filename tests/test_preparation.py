@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from rx_torax.data.extend import extend
 from rx_torax.data.metadata import audit, read_metadata
 from rx_torax.demo import generate
 from rx_torax.data.splits import check_composition, follow_up_bin, quotas, select_balanced
@@ -444,6 +445,64 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual({Path(r['image_path']).name for r in exported}, set(test))
         report = json.loads((out/'report.json').read_text())
         self.assertEqual(report['split_method'], 'explicit_test_patient_validation_from_train')
+
+    def test_extension_adds_another_view_to_train_and_keeps_val_and_test(self):
+        raw = generate(self.root / 'nih', patients=120)
+        names = sorted(path.name for path in (raw / 'images').iterdir())
+        finding = lambda p: 'Effusion' if p % 3 == 0 else ('No Finding' if p % 3 == 1 else 'Mass|Nodule')
+        rows = [{'Image Index': name, 'Patient ID': name[1:4], 'Finding Labels': finding(int(name[1:4])),
+                 'View Position': 'PA' if name.endswith('_0.png') else 'AP', 'Follow-up #': name[5]}
+                for name in names]
+        with (raw / 'Data_Entry.csv').open('w', newline='', encoding='utf-8') as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+        (raw / 'train_val_list.txt').write_text('\n'.join(n for n in names if int(n[1:4]) < 100))
+        (raw / 'test_list.txt').write_text('\n'.join(n for n in names if int(n[1:4]) >= 100))
+        self.config.update(dataset='nih', target='Effusion', metadata=str(raw / 'Data_Entry.csv'),
+                           image_root=str(raw), frontal_only=True, views=['PA'],
+                           selection={'positive_fraction': 0.4, 'no_finding_share': 0.5,
+                                      'max_negatives_per_patient': 1})
+        base = self.run_pipeline()
+        extension = {'base': str(base), 'metadata': str(raw / 'Data_Entry.csv'), 'image_root': str(raw),
+                     'output': str(self.root / 'ampliada'), 'extra_views': ['ap']}
+        path = self.root / 'ampliacion.json'
+        path.write_text(json.dumps(extension), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'subir max_negatives_per_patient'):
+            extend(path)
+        path.write_text(json.dumps(extension | {'max_negatives_per_patient': 2}), encoding='utf-8')
+        out = extend(path)
+
+        for name in ('val', 'test'):
+            for file in (f'X_{name}.npy', f'y_{name}.npy', f'{name}.csv'):
+                self.assertEqual((out / file).read_bytes(), (base / file).read_bytes())
+        read = lambda folder, name: list(csv.DictReader((folder / f'{name}.csv').read_text(encoding='utf-8')
+                                                         .splitlines()))
+        old, new = read(base, 'train'), read(out, 'train')
+        key = lambda r: (r['image_path'], r['patient_id'], r['target'])
+        self.assertEqual([key(r) for r in new[:len(old)]], [key(r) for r in old])
+        np.testing.assert_array_equal(np.load(out / 'X_train.npy')[:len(old)], np.load(base / 'X_train.npy'))
+        added = new[len(old):]
+        blocked = {r['patient_id'] for name in ('val', 'test') for r in read(base, name)}
+        self.assertTrue(added and all(r['view'] == 'AP' for r in added))
+        self.assertFalse({r['patient_id'] for r in added} & blocked)
+        self.assertTrue(all(int(r['patient_id']) < 100 for r in added))
+        eligible_positives = {r['Image Index'] for r in rows if r['View Position'] == 'AP'
+                              and r['Finding Labels'] == 'Effusion' and int(r['Patient ID']) < 100
+                              and r['Patient ID'] not in blocked}
+        self.assertEqual({Path(r['image_path']).name for r in added if r['target'] == '1'}, eligible_positives)
+        labels = json.loads((out / 'labels.json').read_text())
+        self.assertEqual(labels['findings'], ['Effusion', 'Mass', 'Nodule'])
+        matrix = np.load(out / labels['findings_file'])
+        np.testing.assert_array_equal(matrix[:, 0], np.load(out / 'y_train.npy'))
+        np.testing.assert_array_equal(matrix[:, 1], [int('Mass' in r['target_original']) for r in new])
+        images = np.load(out / 'X_train.npy').astype(np.float64)
+        self.assertAlmostEqual(json.loads((out / 'preprocessing.json').read_text())['train_mean'], images.mean())
+        report = json.loads((out / 'report.json').read_text())
+        self.assertEqual(report['splits']['train']['images'], len(new))
+        self.assertEqual(report['extension']['added_positives'], len(eligible_positives))
+        with self.assertRaisesRegex(ValueError, 'ya existe'):
+            extend(path)
 
     def test_insufficient_class_support_stops_export(self):
         rows = self.rows()

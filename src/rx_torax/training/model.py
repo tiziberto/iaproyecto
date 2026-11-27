@@ -6,8 +6,8 @@ from torchvision.models import DenseNet121_Weights, densenet121
 from rx_torax.training.xray_weights import INPUT_MEAN, INPUT_STD, SOURCES, load_features
 
 
-def build_model(architecture, pretrained):
-    """Devuelve la red con una salida (logit de la clase positiva).
+def build_model(architecture, pretrained, outputs=1):
+    """Devuelve la red con `outputs` salidas: una (el logit del hallazgo) o una por hallazgo de NIH.
 
     pretrained: True para ImageNet, False sin preentrenar, o el nombre de unos pesos de radiografías
     ('chexpert' o 'mimic', ver xray_weights.py).
@@ -19,7 +19,7 @@ def build_model(architecture, pretrained):
         model.features.load_state_dict(load_features(pretrained))
     else:
         model = densenet121(weights=DenseNet121_Weights.IMAGENET1K_V1 if pretrained else None)
-    model.classifier = nn.Linear(model.classifier.in_features, 1)
+    model.classifier = nn.Linear(model.classifier.in_features, outputs)
     return model
 
 

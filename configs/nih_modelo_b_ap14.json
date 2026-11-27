@@ -1,0 +1,11 @@
+{
+  "base": "data/processed/nih_effusion_pa_modelo_b_v1",
+  "metadata": "data/raw/nih/Data_Entry_2017_v2020.csv",
+  "image_root": "data/raw/nih",
+  "output": "data/processed/nih_effusion_modelo_b_ap14",
+  "extra_views": [
+    "AP"
+  ],
+  "seed": 42,
+  "max_negatives_per_patient": 7
+}

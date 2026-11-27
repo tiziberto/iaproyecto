@@ -69,7 +69,8 @@ class Analizador:
         batch = torch.from_numpy(imagen[None]).to(self.device)
         entrada = to_input(batch, self.artifact['train_mean'], self.artifact['train_std'])
         activaciones = F.relu(self.model.features(entrada))
-        logit = self.model.classifier(torch.flatten(F.adaptive_avg_pool2d(activaciones, (1, 1)), 1)).squeeze()
+        salida = self.model.classifier(torch.flatten(F.adaptive_avg_pool2d(activaciones, (1, 1)), 1))
+        logit = salida[0, self.artifact.get('target_index', 0)]
         (gradiente,) = torch.autograd.grad(logit, activaciones)
         pesos = gradiente.mean(dim=(2, 3), keepdim=True)
         mapa = torch.relu((pesos * activaciones).sum(dim=1)).squeeze(0).detach().cpu().numpy()

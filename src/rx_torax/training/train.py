@@ -21,7 +21,7 @@ from rx_torax.training.model import build_model, check_pretrained, input_normali
 
 DEFAULTS = {'architecture': 'densenet121', 'pretrained': True, 'epochs': 15, 'patience': 4, 'batch_size': 32,
             'learning_rate': 1e-4, 'weight_decay': 1e-4, 'augmentation': True, 'repeat_positives': 1, 'seed': 42,
-            'device': 'auto', 'accumulation_steps': 1}
+            'device': 'auto', 'accumulation_steps': 1, 'multilabel': False}
 
 
 def load_config(path, output=None):
@@ -39,6 +39,8 @@ def load_config(path, output=None):
         if not isinstance(config[name], int) or config[name] < 1:
             raise ValueError(f'{name} debe ser un entero positivo')
     check_pretrained(config['pretrained'])
+    if type(config['multilabel']) is not bool:
+        raise ValueError('multilabel debe ser true o false')
     if Path(config['output']).exists():
         raise ValueError(f"La salida ya existe: {config['output']}. Usar otra ruta para conservar el experimento")
     return config
@@ -59,6 +61,33 @@ def load_split(data, name, limit=None):
     if limit and limit < len(labels):
         indices = np.linspace(0, len(labels) - 1, limit, dtype=int)
     return images, labels, indices
+
+
+def train_targets(data, labels_info, labels, multilabel):
+    """Etiquetas de train para la pérdida, la lista de hallazgos y la columna del hallazgo elegido.
+
+    Sin multilabel, una columna: el hallazgo. Con multilabel, una columna por hallazgo de NIH, del archivo que
+    deja rx-preparar --ampliar; la del hallazgo elegido tiene que ser igual a y_train.npy.
+    """
+    if not multilabel:
+        return labels[:, None], None, 0
+    findings = labels_info.get('findings')
+    if not findings:
+        raise ValueError('multilabel necesita los hallazgos de cada imagen: preparar con rx-preparar --ampliar')
+    column = findings.index(labels_info['target'])
+    matrix = np.load(data / labels_info['findings_file'], allow_pickle=False)
+    if matrix.shape != (len(labels), len(findings)) or not np.array_equal(matrix[:, column], labels):
+        raise ValueError(f"{labels_info['findings_file']} no coincide con y_train.npy")
+    return matrix, findings, column
+
+
+def loss_of(logits, target, column):
+    """BCE del hallazgo elegido; con varias salidas, más la BCE media de las otras, que pesan en conjunto lo mismo."""
+    loss = F.binary_cross_entropy_with_logits(logits[:, column], target[:, column])
+    if logits.shape[1] > 1:
+        others = [i for i in range(logits.shape[1]) if i != column]
+        loss = loss + F.binary_cross_entropy_with_logits(logits[:, others], target[:, others])
+    return loss
 
 
 def repeat_positive_indices(indices, labels, repeat):
@@ -87,17 +116,18 @@ def batch_of(images, indices, device):
     return torch.from_numpy(np.array(images[indices], dtype=np.float32)).to(device)
 
 
-def predict_logits(model, images, indices, mean, std, batch_size, device):
+def predict_logits(model, images, indices, mean, std, batch_size, device, column=0):
+    """Logits del hallazgo elegido: la columna `column` de la salida de la red."""
     model.eval()
     logits = []
     with torch.no_grad():
         for start in range(0, len(indices), batch_size):
             batch = batch_of(images, indices[start:start + batch_size], device)
-            logits.append(model(to_input(batch, mean, std)).squeeze(1).cpu())
+            logits.append(model(to_input(batch, mean, std))[:, column].cpu())
     return torch.cat(logits)
 
 
-def train_epoch(model, images, labels, indices, mean, std, optimizer, config, device, rng, generator):
+def train_epoch(model, images, targets, indices, mean, std, optimizer, config, device, rng, generator, column=0):
     """Una pasada por train. Con accumulation_steps > 1, cada paso del optimizador junta el gradiente de varios
     lotes chicos: ve batch_size × accumulation_steps imágenes, como un lote grande que no entra en memoria."""
     model.train()
@@ -112,8 +142,8 @@ def train_epoch(model, images, labels, indices, mean, std, optimizer, config, de
             batch = batch_of(images, chosen, device)
             if config['augmentation']:
                 batch = augment(batch, generator)
-            target = torch.from_numpy(labels[chosen].astype(np.float32)).to(device)
-            loss = F.binary_cross_entropy_with_logits(model(to_input(batch, mean, std)).squeeze(1), target)
+            target = torch.from_numpy(targets[chosen].astype(np.float32)).to(device)
+            loss = loss_of(model(to_input(batch, mean, std)), target, column)
             # Promedio sobre todo el grupo, igual que la pérdida de un lote de len(group) imágenes.
             (loss * (len(chosen) / len(group))).backward()
             total += loss.item() * len(chosen)
@@ -140,16 +170,18 @@ def train(config, limit=None):
         shutil.rmtree(stage)
     stage.mkdir(parents=True)
     preprocessing = json.loads((data / 'preprocessing.json').read_text(encoding='utf-8'))
-    target_name = json.loads((data / 'labels.json').read_text(encoding='utf-8'))['target']
+    labels_info = json.loads((data / 'labels.json').read_text(encoding='utf-8'))
+    target_name = labels_info['target']
     mean, std = input_normalization(config['pretrained'], preprocessing)
     images, labels, unique_indices = load_split(data, 'train', limit)
+    targets, findings, column = train_targets(data, labels_info, labels, config['multilabel'])
     indices = repeat_positive_indices(unique_indices, labels, config['repeat_positives'])
     val_images, val_labels, val_indices = load_split(data, 'val', limit)
     device = pick_device(config['device'])
     torch.manual_seed(config['seed'])
     rng = np.random.default_rng(config['seed'])
     generator = torch.Generator().manual_seed(config['seed'])
-    model = build_model(config['architecture'], config['pretrained']).to(device)
+    model = build_model(config['architecture'], config['pretrained'], len(findings or [target_name])).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=config['learning_rate'], weight_decay=config['weight_decay'])
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode='max', factor=0.3, patience=1)
     val_target = torch.from_numpy(val_labels[val_indices].astype(np.float32))
@@ -162,8 +194,9 @@ def train(config, limit=None):
     for epoch in range(1, config['epochs'] + 1):
         epoch_started = time.perf_counter()
         rate = optimizer.param_groups[0]['lr']
-        train_loss = train_epoch(model, images, labels, indices, mean, std, optimizer, config, device, rng, generator)
-        logits = predict_logits(model, val_images, val_indices, mean, std, config['batch_size'] * 2, device)
+        train_loss = train_epoch(model, images, targets, indices, mean, std, optimizer, config, device, rng, generator,
+                                 column)
+        logits = predict_logits(model, val_images, val_indices, mean, std, config['batch_size'] * 2, device, column)
         val_loss = F.binary_cross_entropy_with_logits(logits, val_target).item()
         val_auc = roc_auc(val_labels[val_indices], logits.numpy())
         scheduler.step(val_auc)
@@ -176,7 +209,8 @@ def train(config, limit=None):
             best_auc, best_epoch = val_auc, epoch
             torch.save({'architecture': config['architecture'], 'state_dict': model.state_dict(), 'train_mean': mean,
                         'train_std': std, 'image_size': preprocessing['image_size'], 'target': target_name,
-                        'epoch': epoch}, checkpoint)
+                        'epoch': epoch, **({'findings': findings, 'target_index': column} if findings else {})},
+                       checkpoint)
         elif epoch - best_epoch >= config['patience']:
             print(f'Sin mejora en {config["patience"]} épocas; se detiene el entrenamiento')
             break
@@ -184,7 +218,7 @@ def train(config, limit=None):
     # Las métricas salen del artefacto guardado, no del último estado en memoria.
     artifact = torch.load(checkpoint, map_location='cpu', weights_only=True)
     model.load_state_dict(artifact['state_dict'])
-    logits = predict_logits(model, val_images, val_indices, mean, std, config['batch_size'] * 2, device)
+    logits = predict_logits(model, val_images, val_indices, mean, std, config['batch_size'] * 2, device, column)
     scores = torch.sigmoid(logits).numpy().astype(np.float64)
     labels_val = val_labels[val_indices]
     threshold = best_threshold(labels_val, scores)
@@ -196,7 +230,8 @@ def train(config, limit=None):
     report = {'created_at': datetime.now(timezone.utc).isoformat(), 'config': config, 'limit': limit,
               'device': str(device), 'versions': versions(), 'train_images': len(unique_indices),
               'train_samples_per_epoch': len(indices), 'train_positive_fraction': float(labels[indices].mean()),
-              'val_images': len(val_indices), 'best_epoch': best_epoch, 'epochs_run': len(history),
+              'outputs': findings or [target_name], 'val_images': len(val_indices), 'best_epoch': best_epoch,
+              'epochs_run': len(history),
               'train_seconds': time.perf_counter() - started,
               'val': {'auc': roc_auc(labels_val, scores), **binary_metrics(labels_val, scores, threshold)},
               'val_threshold_0_5': binary_metrics(labels_val, scores, 0.5),

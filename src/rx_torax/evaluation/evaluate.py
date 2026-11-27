@@ -30,13 +30,14 @@ COLORS = {'first': '#2a78d6', 'second': '#eb6834', 'ink': '#0b0b0b', 'muted': '#
 
 def load_model(model_dir, device):
     artifact = torch.load(Path(model_dir) / 'modelo.pt', map_location='cpu', weights_only=True)
-    model = build_model(artifact['architecture'], False)
+    model = build_model(artifact['architecture'], False, len(artifact.get('findings', [artifact['target']])))
     model.load_state_dict(artifact['state_dict'])
     return artifact, model.to(device).eval()
 
 
 def score(artifact, model, images, indices, device, batch_size=64):
-    logits = predict_logits(model, images, indices, artifact['train_mean'], artifact['train_std'], batch_size, device)
+    logits = predict_logits(model, images, indices, artifact['train_mean'], artifact['train_std'], batch_size, device,
+                            artifact.get('target_index', 0))
     return torch.sigmoid(logits).numpy().astype(np.float64)
 
 

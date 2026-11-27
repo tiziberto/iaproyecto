@@ -10,7 +10,8 @@ import numpy as np
 import torch
 
 from rx_torax.evaluation.metrics import best_threshold, binary_metrics, roc_auc, trivial_baselines
-from rx_torax.training.train import (DEFAULTS, augment, load_config, repeat_positive_indices, train,
+from rx_torax.evaluation.evaluate import load_model, read_rows, score
+from rx_torax.training.train import (DEFAULTS, augment, load_config, loss_of, repeat_positive_indices, train,
                                      train_epoch)
 
 
@@ -130,12 +131,44 @@ class TrainingTests(unittest.TestCase):
             model = torch.nn.Sequential(torch.nn.Flatten(), torch.nn.Linear(3 * 8 * 8, 1))
             optimizer = torch.optim.SGD(model.parameters(), lr=0.5)
             config = DEFAULTS | {'batch_size': batch_size, 'accumulation_steps': steps, 'augmentation': False}
-            loss = train_epoch(model, images, labels, np.arange(12), 0.5, 0.25, optimizer, config, torch.device('cpu'),
+            loss = train_epoch(model, images, labels[:, None], np.arange(12), 0.5, 0.25, optimizer, config,
+                               torch.device('cpu'),
                                np.random.default_rng(0), torch.Generator().manual_seed(0))
             results.append((loss, torch.cat([p.detach().flatten() for p in model.parameters()])))
         for loss, weights in results[1:]:
             self.assertAlmostEqual(loss, results[0][0], places=6)
             self.assertTrue(torch.allclose(weights, results[0][1], atol=1e-6))
+
+    def test_loss_adds_the_mean_of_the_other_findings_with_the_same_weight(self):
+        logits = torch.tensor([[0.3, -1.0, 2.0], [-0.5, 0.4, 0.1]])
+        target = torch.tensor([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0]])
+        bce = torch.nn.functional.binary_cross_entropy_with_logits
+        self.assertAlmostEqual(loss_of(logits[:, :1], target[:, :1], 0).item(), bce(logits[:, 0], target[:, 0]).item())
+        expected = bce(logits[:, 1], target[:, 1]) + bce(logits[:, [0, 2]], target[:, [0, 2]])
+        self.assertAlmostEqual(loss_of(logits, target, 1).item(), expected.item(), places=6)
+
+    def test_multilabel_has_one_output_per_finding_and_scores_the_target(self):
+        labels = np.load(self.data / 'y_train.npy')
+        rng = np.random.default_rng(2)
+        matrix = np.stack([rng.integers(0, 2, len(labels)), labels, rng.integers(0, 2, len(labels))], axis=1)
+        np.save(self.data / 'y_train_hallazgos.npy', matrix.astype(np.uint8))
+        with self.assertRaisesRegex(ValueError, 'ampliar'):
+            train(self.config('sin') | {'multilabel': True})
+        (self.data / 'labels.json').write_text(json.dumps(
+            {'target': 'Effusion', 'findings': ['Atelectasis', 'Effusion', 'Mass'],
+             'findings_file': 'y_train_hallazgos.npy'}), encoding='utf-8')
+        report = train(self.config('a') | {'multilabel': True})
+        self.assertEqual(report['outputs'], ['Atelectasis', 'Effusion', 'Mass'])
+        artifact, model = load_model(self.root / 'a', 'cpu')
+        self.assertEqual((artifact['findings'], artifact['target_index']), (report['outputs'], 1))
+        self.assertEqual(model.classifier.out_features, 3)
+        images = np.load(self.data / 'X_val.npy')
+        saved = [float(r['score']) for r in read_rows(self.root / 'a' / 'predicciones_val.csv')]
+        np.testing.assert_allclose(score(artifact, model, images, np.arange(len(images)), 'cpu'), saved, rtol=1e-5)
+        matrix[0, 1] = 1 - matrix[0, 1]
+        np.save(self.data / 'y_train_hallazgos.npy', matrix.astype(np.uint8))
+        with self.assertRaisesRegex(ValueError, 'no coincide'):
+            train(self.config('b') | {'multilabel': True})
 
     def test_augment_keeps_shape_range_and_varies_per_image(self):
         batch = torch.rand(4, 64, 64)

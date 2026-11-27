@@ -40,6 +40,7 @@ Este documento se escribió y se commiteó antes de entrenar la primera variante
 | 3 | Negativas difíciles como en C, con todas las positivas de B | Hecha: no mejora (F1 reponderado 0,789 contra 0,791 de B) |
 | 4 | Ensamble con las semillas de Martin o la red de Marcos | Hecha con la red de Marcos (modelo D): F1 reponderado 0,794 contra 0,791 de B, dentro del ruido. Elegida para test: F1 0,765 contra 0,744 de B |
 | 5 | Pesos de radiografías + 384, solo si la variante 2 supera a B | No corresponde: la variante 2 no supera a B |
+| 6 | Placas AP y los 14 hallazgos de NIH, decidida después de abrir el test | En curso |
 
 ### 1. Resolución 384×384
 
@@ -200,3 +201,22 @@ Diferencia pareada por paciente, ensamble menos B:
 - **Con el umbral reponderado de B (0,523):** F1 +0,009 (0,002 a 0,016). Se calculó con la misma función de `rx-comparar`, sobre las predicciones guardadas; no tiene carpeta propia.
 
 **Conclusión:** el ensamble mejora a B en test, con F1 0,765 contra 0,744 y un intervalo de la diferencia que queda entero por encima de cero, pero no llega a 0,80. Le faltan 0,035, y el extremo superior de su intervalo (0,781) también queda por debajo. De los +0,021, cerca de la mitad sale del umbral reponderado (B con ese umbral llega a 0,755) y la otra mitad de combinar las dos redes (+0,009). La AUC sube apenas, de 0,869 a 0,874, como anticipaba la pregunta del principio: con AUC cerca de 0,87 ningún umbral llega a 0,80. La validación reponderada anticipó bien el orden de la caída: 0,794 en validación y 0,765 en test para el ensamble, contra 0,791 y 0,755 para B. D sola, con su umbral de validación, queda en 0,759, cerca del ensamble; D se eligió sabiendo ese resultado, así que la ventaja del ensamble sobre B en test puede estar un poco favorecida.
+
+## Variante 6, después del test: placas AP y los 14 hallazgos
+
+El ensamble quedó en F1 0,765 en test, con AUC 0,874. Para ver cuánto podía dar el umbral se calculó, con el test ya abierto y solo como techo, el F1 con el mejor umbral posible de test: 0,768 para el ensamble y 0,769 para B. Ningún umbral llega a 0,80. Con 40% de positivas, un modelo binormal necesita una AUC cercana a 0,92 para F1 0,80. Esta variante busca subir la AUC con más positivas y con más información por imagen.
+
+- **Datos:** `rx-preparar --ampliar configs/nih_modelo_b_ap14.json`. Parte de la preparación de B:
+  - Val y test se copian sin cambios, y train conserva sus 22.594 imágenes PA en el mismo orden.
+  - Se suman placas AP de train_val oficial cuyos pacientes no están en val ni en test de B: las 3.422 positivas y 15.399 negativas (10.009 sin hallazgos y 5.390 con otros hallazgos).
+  - Quedan afuera las 14.500 AP del test oficial y 2.499 de pacientes de val o test de B. Entran 2.906 pacientes que B no tenía en train.
+  - Las negativas siguen la regla de B: 40% de positivas por época con cada positiva 3 veces, y 65% de negativas sin hallazgos.
+- **Tope por paciente:** B usa hasta 3 negativas por paciente. Las AP se concentran en pacientes internados con muchos estudios, y con ese tope, contando las negativas que cada paciente ya tiene en train, no alcanzan. Se usa el tope mínimo con el que se cumple el resto de la regla: 7, contando PA y AP juntas. Se prefirió cambiar el tope y no la mezcla de clases, que mueve el umbral.
+- **Los 14 hallazgos:** cada imagen de train lleva sus hallazgos de NIH (`y_train_hallazgos.npy`). La red tiene una salida por hallazgo. La pérdida es la BCE de Effusion más la BCE media de los otros 13, que en conjunto pesan lo mismo que Effusion. La época, el umbral y todas las métricas usan solo la salida de Effusion.
+- **Entrenamiento:** `rx-entrenar --config configs/modelo_b_ap14.json`, con la receta de B y `multilabel`. Train pasa de 22.594 a 41.415 imágenes y de 30.810 a 56.475 muestras por época.
+- **Verificación antes de entrenar:** val y test tienen el mismo SHA-256 que los de B, las primeras 22.594 filas de train son las de B, y ningún paciente nuevo está en val o test.
+- **Cambia dos cosas a la vez:** las placas AP y los 14 hallazgos. Es a propósito, porque después del test el objetivo es acercarse a 0,80 y no medir cada cambio. Si mejora, no se sabe cuál de los dos aporta.
+- **Regla para volver a abrir el test:** la variante se compara con B y con el ensamble en la validación reponderada. Solo si su F1 reponderado supera al del ensamble (0,794), se evalúa en test una vez, con su umbral reponderado. Sería la segunda mirada al test de esta mejora y se informaría así. Si no lo supera, el resultado final sigue siendo el del ensamble. No se arman ensambles nuevos con esta variante.
+- **Lo que hay que declarar:** la variante se decidió después de abrir el test, mirando el techo de F1 que se calculó con él.
+- **Costo:** bajar de iCloud unas 17.600 imágenes AP y entrenar alrededor de 3 horas (B tardó 1,3 horas con 30.810 muestras por época).
+- **Registro:** esta sección se escribió antes de exportar los datos nuevos y de entrenar.

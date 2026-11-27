@@ -1,7 +1,11 @@
-"""CLI: rx-preparar --config configs/chexpert.json, o rx-preparar --desde <carpeta> --tamaño 384 --salida <carpeta>.
+"""CLI: rx-preparar --config configs/chexpert.json, o rx-preparar --desde <carpeta> --tamaño 384 --salida <carpeta>,
+o rx-preparar --ampliar configs/nih_modelo_b_ap14.json [--salida <carpeta>].
 
 Con --desde no se vuelve a auditar ni a separar: se toman las mismas imágenes, pacientes y etiquetas de una
 preparación existente, en el mismo orden, y se vuelven a leer los originales a otra resolución.
+
+Con --ampliar se conservan val y test de una preparación de NIH y se suman a train imágenes de otras vistas, con
+los hallazgos de cada imagen (ver rx_torax/data/extend.py).
 """
 
 import argparse
@@ -278,13 +282,20 @@ def main():
     parser.add_argument('--config', help='JSON; rutas relativas al directorio de ejecución')
     parser.add_argument('--desde', type=Path, help='Preparación existente cuyas imágenes y partición se reutilizan')
     parser.add_argument('--tamaño', type=int, help='Lado en píxeles de la nueva preparación (con --desde)')
-    parser.add_argument('--salida', type=Path, help='Carpeta nueva (con --desde)')
+    parser.add_argument('--salida', type=Path, help='Carpeta nueva (con --desde o --ampliar)')
+    parser.add_argument('--ampliar', type=Path,
+                        help='JSON que suma a train otras vistas de NIH y los hallazgos de cada imagen')
     args = parser.parse_args()
-    if bool(args.config) == bool(args.desde) or (args.desde and not (args.tamaño and args.salida)):
-        parser.error('usar --config, o --desde con --tamaño y --salida')
+    if (sum(map(bool, (args.config, args.desde, args.ampliar))) != 1 or (args.desde and not (args.tamaño and args.salida))
+            or (args.config and args.salida)):
+        parser.error('usar --config, --desde con --tamaño y --salida, o --ampliar')
     try:
         if args.desde:
             resize_prepared(args.desde, args.tamaño, args.salida)
+        elif args.ampliar:
+            # Se importa acá porque extend usa funciones de este módulo.
+            from rx_torax.data.extend import extend
+            extend(args.ampliar, args.salida)
         else:
             prepare(args.config)
     except (ValueError, OSError, KeyError, TypeError, csv.Error) as error:
