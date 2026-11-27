@@ -12,7 +12,7 @@ from PIL import Image
 
 from rx_torax.data.metadata import audit, read_metadata
 from rx_torax.demo import generate
-from rx_torax.data.splits import follow_up_bin, quotas, select_balanced
+from rx_torax.data.splits import check_composition, follow_up_bin, quotas, select_balanced
 from rx_torax.prepare import load_config, prepare, resize_prepared
 from rx_torax.preprocessing.images import read_image, transform
 
@@ -346,6 +346,45 @@ class PreparationTests(unittest.TestCase):
             self.assertEqual(cells(control[name], 0), renamed(quotas(90, negatives)))
         self.assertEqual(sum(r['target'] for r in mixed['train']), 150)
         self.assertEqual(cells(mixed['train'], 0), renamed(quotas(225, negatives)))
+
+    def test_a_short_group_passes_its_missing_negatives_to_the_same_kind(self):
+        rows = self.composition_rows()
+        # En train quedan solo 20 negativas sin hallazgos con 10+ estudios previos; la mezcla pide más.
+        scarce = [r for r in rows['train'] if r['target_original'] == 'No Finding' and r['follow_up'] == 12][20:]
+        rows['train'] = [r for r in rows['train'] if r not in scarce]
+        mix = {'positives': {'0': 0.1, '1-9': 0.4, '10+': 0.5},
+               'negatives': {'No Finding': {'0': 0.3, '1-9': 0.2, '10+': 0.15},
+                             'otros hallazgos': {'0': 0.05, '1-9': 0.2, '10+': 0.1}}}
+        base = {'positive_fraction': 0.4, 'no_finding_share': 0.65, 'max_negatives_per_patient': 1}
+        composition = mix | {'splits': ['train']}
+        with self.assertRaisesRegex(ValueError, 'no alcanzan'):
+            select_balanced(rows, {'seed': 42, 'selection': base | {'composition': composition}})
+        plain = select_balanced(rows, {'seed': 42, 'selection': base})
+        filled = select_balanced(rows, {'seed': 42, 'selection': base | {
+            'composition': composition | {'shortfall': 'fill_same_kind'}}})
+        self.assertEqual(filled['val'], plain['val'])
+        self.assertEqual(filled['test'], plain['test'])
+        cells = Counter((r['target_original'], follow_up_bin(r['follow_up']))
+                        for r in filled['train'] if r['target'] == 0)
+        wanted = quotas(225, {(k, b): mix['negatives'][k][b] for k in ('No Finding', 'otros hallazgos')
+                              for b in ('0', '1-9', '10+')})
+        self.assertEqual(cells['No Finding', '10+'], 20)
+        missing = wanted['No Finding', '10+'] - 20
+        extra = quotas(missing, {'1-9': 0.2, '0': 0.3})
+        self.assertEqual(cells['No Finding', '1-9'], wanted['No Finding', '1-9'] + extra['1-9'])
+        self.assertEqual(cells['No Finding', '0'], wanted['No Finding', '0'] + extra['0'])
+        for b in ('0', '1-9', '10+'):
+            self.assertEqual(cells['Mass', b], wanted['otros hallazgos', b])
+        self.assertEqual(sum(cells.values()), 225)
+        self.assertEqual(sum(r['target'] for r in filled['train']), 150)
+
+    def test_shortfall_only_accepts_known_values(self):
+        composition = {'splits': ['train'], 'positives': {'0': 0.1, '1-9': 0.4, '10+': 0.5},
+                       'negatives': {'No Finding': {'0': 0.3, '1-9': 0.2, '10+': 0.15},
+                                     'otros hallazgos': {'0': 0.05, '1-9': 0.2, '10+': 0.1}}}
+        check_composition(composition | {'shortfall': 'fill_same_kind'}, 0.65)
+        with self.assertRaisesRegex(ValueError, 'shortfall'):
+            check_composition(composition | {'shortfall': 'ignorar'}, 0.65)
 
     def test_quotas_add_up_to_the_total(self):
         for total in (0, 1, 7, 90, 1001):

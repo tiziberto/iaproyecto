@@ -1,0 +1,28 @@
+{
+  "dataset": "nih",
+  "target": "Effusion",
+  "metadata": "data/raw/nih/Data_Entry_2017_v2020.csv",
+  "image_root": "data/raw/nih",
+  "output": "data/processed/nih_effusion_pa_modelo_b_dificiles",
+  "image_size": 224,
+  "normalization": "unit",
+  "frontal_only": true,
+  "views": ["PA"],
+  "selection": {
+    "positive_fraction": 0.4,
+    "no_finding_share": 0.65,
+    "max_negatives_per_patient": 3,
+    "train_positive_repeat": 3,
+    "composition": {
+      "splits": ["train"],
+      "shortfall": "fill_same_kind",
+      "positives": {"0": 0.0501, "1-9": 0.4191, "10+": 0.5308},
+      "negatives": {
+        "No Finding": {"0": 0.276, "1-9": 0.2172, "10+": 0.1568},
+        "otros hallazgos": {"0": 0.0672, "1-9": 0.1913, "10+": 0.0915}
+      }
+    }
+  },
+  "seed": 42,
+  "ratios": [0.7225, 0.1275, 0.15]
+}

@@ -5,6 +5,9 @@ import numpy as np
 NAMES = ('train', 'val', 'test')
 FOLLOW_UP_BINS = ('0', '1-9', '10+')
 NEGATIVE_KINDS = ('No Finding', 'otros hallazgos')
+# Qué hacer si un grupo de la mezcla no tiene suficientes negativas: detenerse, o tomar todas las que tiene y pasar
+# las que faltan a los grupos siguientes del mismo tipo, en proporción a su parte de la mezcla.
+SHORTFALL = ('error', 'fill_same_kind')
 
 
 def follow_up_bin(value):
@@ -17,8 +20,10 @@ def negative_kind(row):
 
 def check_composition(composition, no_finding_share):
     """Valida la mezcla de estudios previos pedida para positivas y negativas."""
-    if not isinstance(composition, dict) or composition.keys() != {'splits', 'positives', 'negatives'}:
-        raise ValueError('composition debe contener splits, positives y negatives')
+    if not isinstance(composition, dict) or composition.keys() - {'shortfall'} != {'splits', 'positives', 'negatives'}:
+        raise ValueError('composition debe contener splits, positives y negatives, y opcionalmente shortfall')
+    if composition.get('shortfall', 'error') not in SHORTFALL:
+        raise ValueError(f'composition.shortfall debe ser uno de {list(SHORTFALL)}')
     splits = composition['splits']
     if not isinstance(splits, list) or not splits or set(splits) - set(NAMES):
         raise ValueError('composition.splits debe ser una lista con train, val o test')
@@ -113,7 +118,10 @@ def select_balanced(splits, config):
     train_positive_repeat suma negativos solo en train, para el entrenamiento que
     repite positivos; val y test quedan iguales. Las repeticiones no se exportan.
     composition fija la mezcla de estudios previos en los conjuntos que nombra. En val
-    y test también submuestrea positivas; en train las conserva todas.
+    y test también submuestrea positivas; en train las conserva todas. Con
+    shortfall fill_same_kind, un grupo sin suficientes negativas aporta todas las que
+    tiene y el resto se reparte entre los grupos siguientes del mismo tipo (sin
+    hallazgos u otros hallazgos): se conservan el total y no_finding_share.
     """
     selection = config['selection']
     fraction = selection['positive_fraction']
@@ -133,20 +141,21 @@ def select_balanced(splits, config):
             positives = sample_positives(positives, composition['positives'], rng)
         wanted = round(len(positives) * (repeat if name == 'train' else 1) * (1 - fraction) / fraction)
         if mixed:
-            counts = quotas(wanted, {(k, b): composition['negatives'][k][b] for k in NEGATIVE_KINDS
-                                     for b in FOLLOW_UP_BINS})
+            shares = {(k, b): composition['negatives'][k][b] for k in NEGATIVE_KINDS for b in FOLLOW_UP_BINS}
+            counts = quotas(wanted, shares)
             # Primero los grupos con más estudios previos, que son los más escasos.
-            groups = [(f'{k}, {b} estudios previos', counts[k, b],
+            groups = [(f'{k}, {b} estudios previos', (k, b),
                        [r for r in rows if r['target'] == 0 and negative_kind(r) == k
                         and follow_up_bin(r['follow_up']) == b])
                       for b in reversed(FOLLOW_UP_BINS) for k in NEGATIVE_KINDS]
         else:
             no_finding = round(wanted * share)
-            groups = [(k, count, [r for r in rows if r['target'] == 0 and negative_kind(r) == k])
-                      for k, count in zip(NEGATIVE_KINDS, (no_finding, wanted - no_finding))]
+            shares, counts = {}, dict(zip(NEGATIVE_KINDS, (no_finding, wanted - no_finding)))
+            groups = [(k, k, [r for r in rows if r['target'] == 0 and negative_kind(r) == k]) for k in NEGATIVE_KINDS]
+        fill = mixed and composition.get('shortfall', 'error') == 'fill_same_kind'
         negatives, per_patient = [], {}
-        for label, count, candidates in groups:
-            chosen = []
+        for place, (label, key, candidates) in enumerate(groups):
+            count, chosen = counts[key], []
             for index in rng.permutation(len(candidates)):
                 if len(chosen) == count:
                     break
@@ -155,7 +164,12 @@ def select_balanced(splits, config):
                     per_patient[row['patient_id']] = per_patient.get(row['patient_id'], 0) + 1
                     chosen.append(row)
             if len(chosen) < count:
-                raise ValueError(f"{name}: no alcanzan los negativos de '{label}' ({len(chosen)} de {count})")
+                later = ({g: shares[g] for _, g, _ in groups[place + 1:] if g[0] == key[0] and shares[g] > 0}
+                         if fill else {})
+                if not (fill and later):
+                    raise ValueError(f"{name}: no alcanzan los negativos de '{label}' ({len(chosen)} de {count})")
+                for group, extra in quotas(count - len(chosen), later).items():
+                    counts[group] += extra
             negatives.extend(chosen)
         selected[name] = sorted(positives + negatives, key=lambda r: (r['patient_id'], r['image_path']))
     return selected

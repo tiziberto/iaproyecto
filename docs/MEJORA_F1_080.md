@@ -37,7 +37,7 @@ Este documento se escribió y se commiteó antes de entrenar la primera variante
 |---|---|---|
 | 1 | Resolución 384×384 en lugar de 224×224 | Hecha: no mejora (F1 reponderado 0,788 contra 0,791 de B) |
 | 2 | Pesos preentrenados en radiografías: CheXpert (2a) y MIMIC-CXR (2b); nunca NIH | Hecha: no mejora (F1 reponderado 0,785 y 0,782 contra 0,791 de B) |
-| 3 | Negativas difíciles como en C, con todas las positivas de B | Pendiente |
+| 3 | Negativas difíciles como en C, con todas las positivas de B | Hecha: no mejora (F1 reponderado 0,789 contra 0,791 de B) |
 | 4 | Ensamble con las semillas de Martin o la red de Marcos | Pendiente |
 | 5 | Pesos de radiografías + 384, solo si la variante 2 supera a B | No corresponde: la variante 2 no supera a B |
 
@@ -94,3 +94,44 @@ Diferencia pareada por paciente contra B:
   - MIMIC: F1 −0,015 (−0,033 a +0,002) y AUC −0,022 (−0,033 a −0,012).
 
 **Conclusión:** con la receta de B, partir de pesos de radiografías separa peor que partir de ImageNet. La AUC baja con las dos fuentes, y sin reponderar el intervalo queda entero por debajo de cero. Las dos llegan más tarde a su mejor época (3 y 6, contra 1 de B) y aun así quedan por debajo. Por la regla, la mejor de las dos es CheXpert, que no supera a B, así que no se entrena la variante 5 y ninguna de las dos se elige para test. No se probó otra receta para estos pesos (otra tasa de aprendizaje o capas congeladas), porque eso sería cambiar más de una cosa a la vez.
+
+### 3. Negativas difíciles
+
+En el test oficial, los falsos positivos de B se concentran en pacientes con muchos estudios previos ([`MODELO_C.md`](MODELO_C.md)). C eligió las negativas de train con la mezcla de estudios previos del test y bajó los falsos positivos, pero entrenó con menos datos que B (2.901 positivas contra 4.108). Esta variante aplica la misma idea sobre la receta completa de B.
+
+- **Datos:** `rx-preparar --config configs/nih_modelo_b_dificiles.json`. Es la configuración de B con una mezcla de estudios previos para las negativas de train, la misma tabla que usó C. La partición por paciente, la validación, el test y las 4.108 positivas de train son los de B. Lo único que cambia es qué negativas de train se eligen. Siguen siendo 18.486 (B repite cada positiva 3 veces), con 65% sin hallazgos y un máximo de 3 por paciente.
+- **Verificación:** antes de entrenar se comprueba que `X_val`, `X_test`, `y_val` e `y_test` tengan el mismo SHA-256 que los de B (`configs/nih_effusion_pa_modelo_b_v1.sha256`) y que las positivas de train sean las mismas imágenes.
+- **La mezcla del test no entra en el train de B.** Para tener el 24,8% de negativas con 10 o más estudios previos harían falta 4.591. Los pacientes de train de B tienen 3.917 en total, y 2.125 con el tope de 3 por paciente. Por eso la mezcla se aplica con `shortfall: fill_same_kind`: un grupo que no alcanza aporta todas las que tiene, y las que faltan pasan a los otros grupos del mismo tipo (sin hallazgos u otros hallazgos), en proporción a su parte de la mezcla. Sacar el tope o bajar la cantidad de negativas serían otros cambios, y sin tope tampoco alcanzaría.
+
+| Negativas de train, por estudios previos | B | Variante 3 | Test oficial |
+|---|---|---|---|
+| 0 | 50,6% | 40,0% | 34,3% |
+| 1 a 9 | 43,8% | 48,5% | 40,9% |
+| 10 o más | 5,6% | 11,5% | 24,8% |
+
+- **Lo que se prueba:** el doble de negativas difíciles que B, pero la mitad de las que tiene el test. Si no mejora, no descarta que la mezcla completa sí ayude. Como cada paciente con muchos estudios aporta hasta 3 negativas, train tiene menos pacientes distintos que B (13.135 contra 13.914). Es consecuencia del mismo cambio.
+- **Entrenamiento:** `configs/modelo_b_dificiles.json`, la receta de B. La media y el desvío de la entrada se recalculan con el train nuevo, como en cualquier preparación.
+- **Regla:** la de todas las variantes. Del test oficial se usa solo su composición por estudios previos, igual que en la reponderación, nunca sus predicciones.
+- **Registro:** esta sección, hasta acá, se escribió antes de preparar los datos y de entrenar. Lo que sigue se agregó con los resultados.
+- **Verificación hecha:** la comprobación automática del script de la corrida falló por una ruta relativa mal escrita a la lista de B, no por una diferencia en los datos, y frenó antes de entrenar. Se repitió a mano con la ruta correcta:
+  - `X_val`, `X_test`, `y_val` e `y_test` son idénticos byte a byte a los de B.
+  - Los CSV de validación y test tienen las mismas filas y los mismos valores que los de B; solo agregan la columna `follow_up`.
+  - Las 4.108 positivas de train son las mismas imágenes.
+  - De las 18.486 negativas de train, 8.306 ya estaban en B y 10.180 son nuevas. Las de 10 o más estudios previos son 2.125, como se calculó antes.
+  - La lista de la preparación nueva está en `configs/nih_effusion_pa_modelo_b_dificiles.sha256`.
+- **Costo:** la preparación llevó casi 5 horas, porque 37.038 de las imágenes originales habían quedado solo en iCloud por falta de espacio en disco y hubo que bajarlas. Con las imágenes en disco, preparar lleva unos minutos. El entrenamiento hizo 6 épocas de unos 13 minutos cada una (1 hora 17 minutos). La mejor fue la 2.
+
+**Resultado en validación:**
+
+| Modelo | Mejor época | AUC | F1 (umbral de val) | Umbral reponderado | F1 reponderado (IC 95%) | AUC reponderada |
+|---|---|---|---|---|---|---|
+| B | 1 | 0,905 | 0,800 (0,414) | 0,523 | 0,791 (0,752 a 0,825) | 0,895 |
+| Negativas difíciles | 2 | 0,897 | 0,804 (0,406) | 0,406 | 0,789 (0,748 a 0,825) | 0,887 |
+
+Diferencia pareada por paciente, variante 3 menos B:
+- **Validación reponderada** (`rx-reponderar`): F1 −0,001 (IC 95% −0,023 a +0,019) y AUC −0,008.
+- **Validación sin reponderar** (`rx-comparar`, en `models/comparacion_val_b_dificiles`):
+  - F1 +0,004 (−0,012 a +0,021) y AUC −0,008 (−0,016 a +0,000).
+  - Cambia recall por especificidad: 6,1 puntos menos de recall (−8,4 a −3,9) y 6,8 más de especificidad (+5,0 a +8,7).
+
+**Conclusión:** con más negativas difíciles el modelo hace lo que se buscaba en los falsos positivos: la especificidad sube 6,8 puntos y el intervalo queda entero por encima de cero. Pero pierde casi lo mismo en recall, y la AUC no mejora (−0,008). Con la mezcla de estudios previos del test, el F1 queda igual que el de B (0,789 contra 0,791). La variante no supera a B y no se elige para test. Como solo llega a la mitad de las negativas difíciles que tiene el test, no descarta que la mezcla completa ayude, pero con los pacientes de train de B esa mezcla no se puede armar.
