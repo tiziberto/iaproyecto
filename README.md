@@ -15,6 +15,16 @@
 
 ---
 
+> **Entrega del Trabajo Final de Tiziano Bertorello.** Este repositorio es un fork del proyecto del grupo, [Marcouzis11/iaproyecto](https://github.com/Marcouzis11/iaproyecto). La base es del grupo y llega hasta el tag `base-final`: la preparación de los datos, los modelos A, B, control y C, la demo y las pruebas. Este fork le suma mi mejora individual, **llegar a F1 0,80**:
+>
+> - [Informe de la mejora](docs/INFORME_MEJORA_F1_080.md): qué se probó, qué funcionó, qué no y por qué.
+> - [Registro técnico](docs/MEJORA_F1_080.md): el protocolo, los comandos y los resultados de cada variante.
+> - **Resultado:** el ensamble de B con la EfficientNet-B0 de Marcos llega a F1 0,765 en test, contra 0,744 de B. No alcanza 0,80.
+>
+> El mismo trabajo está en la rama `mejora/f1-080`, que es la que va al repositorio del grupo por pull request. La instalación y los comandos de abajo sirven igual para este fork.
+
+---
+
 ## Tabla de contenidos
 
 - [Demo](#demo)
@@ -242,8 +252,8 @@ Los cuatro modelos están en git con sus pesos (28 MB cada uno), sus prediccione
 ### Pasos
 
 ```bash
-# 1. Cloná el repositorio
-git clone https://github.com/Marcouzis11/iaproyecto.git
+# 1. Cloná el repositorio (este fork, con la mejora de F1 0,80)
+git clone https://github.com/tiziberto/iaproyecto.git
 cd iaproyecto
 
 # 2. Creá el entorno virtual
@@ -262,7 +272,7 @@ Instalación verificada desde cero en macOS (Apple M4, Python 3.11) y en Windows
 
 **Variables de entorno:** no hace falta ninguna; las rutas y parámetros están en `configs/`. [`.env.example`](.env.example) lista las opcionales de Python y PyTorch, sin claves. El dispositivo se elige solo (CUDA, MPS o CPU) y se fuerza con `--dispositivo cpu`.
 
-**Comprobar la instalación:** `python -m unittest discover -s tests` corre 61 pruebas en alrededor de un minuto, sin el dataset: usan datos sintéticos, el modelo final con las radiografías de ejemplo y las predicciones versionadas ([detalle](docs/VALIDACION.md)).
+**Comprobar la instalación:** `python -m unittest discover -s tests` corre 83 pruebas en alrededor de un minuto, sin el dataset: usan datos sintéticos, el modelo final con las radiografías de ejemplo y las predicciones versionadas ([detalle](docs/VALIDACION.md)).
 
 **Integración continua:** en cada push y pull request, GitHub Actions instala el proyecto con las versiones fijadas, corre estas pruebas, recalcula con `rx-recalcular` todos los resultados y ejecuta `rx-predecir` con los cuatro modelos sobre las radiografías de ejemplo. Corre en Ubuntu con Python 3.11 y en Windows con Python 3.13 ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)).
 
@@ -299,10 +309,10 @@ rx-recalcular
 
 ```text
 modelo_b_densenet121_v1 · test · 4390 imágenes · F1 0.744 (0.726 a 0.761) · AUC 0.869 · recall 93.1% · especificidad 61.8% · coincide
-10 de 10 resultados coinciden con sus report.json.
+26 de 26 resultados coinciden con sus report.json.
 ```
 
-Cada evaluación guarda una fila por imagen en `models/<modelo>/evaluacion_<conjunto>/predicciones_<conjunto>.csv`: nombre, paciente, etiqueta, puntaje y decisión. `rx-recalcular` rehace con esos CSV las métricas, los intervalos por paciente y las comparaciones pareadas, con el mismo código que `rx-evaluar` y `rx-comparar`, y termina con error si algún número no coincide con su `report.json`. Son 7 evaluaciones (A, B, control y C en validación; B, control y C en test, porque se eligió B antes de abrirlo) y 3 comparaciones. Para otros cortes, como edad o sexo, se cruzan los CSV por nombre de imagen con `Data_Entry_2017_v2020.csv` de NIH (9 MB).
+Cada evaluación guarda una fila por imagen en `models/<modelo>/evaluacion_<conjunto>/predicciones_<conjunto>.csv`: nombre, paciente, etiqueta, puntaje y decisión. `rx-recalcular` rehace con esos CSV las métricas, los intervalos por paciente y las comparaciones pareadas, con el mismo código que `rx-evaluar` y `rx-comparar`, y termina con error si algún número no coincide con su `report.json`. Son 16 evaluaciones y 10 comparaciones. De la base son 7 evaluaciones (A, B, control y C en validación; B, control y C en test, porque se eligió B antes de abrirlo) y 3 comparaciones; las otras 9 y 7 son de la mejora de F1 0,80 ([informe](docs/INFORME_MEJORA_F1_080.md)). Para otros cortes, como edad o sexo, se cruzan los CSV por nombre de imagen con `Data_Entry_2017_v2020.csv` de NIH (9 MB).
 
 ### 4. Usar los modelos A, control y C
 
@@ -351,7 +361,7 @@ Cada integrante toma una mejora, la trabaja en su fork y la compara contra el mo
 | Marcos Agustín García Mombello | Otra arquitectura (EfficientNet-B0) | Si DenseNet121 era la mejor opción para estos datos |
 | Martin Mousist | Modelo B con 3 semillas | Cuánto cambia el resultado entre entrenamientos |
 
-Las tres parten del tag `base-final`. Cómo se organizan los forks, los datos compartidos y las reglas para que los resultados sean comparables está en [mejoras para el final](docs/MEJORAS_FINAL.md).
+Las tres parten del tag `base-final`. La de Tiziano está en este fork: [informe](docs/INFORME_MEJORA_F1_080.md) y [registro técnico](docs/MEJORA_F1_080.md). Cómo se organizan los forks, los datos compartidos y las reglas para que los resultados sean comparables está en [mejoras para el final](docs/MEJORAS_FINAL.md).
 
 ---
 
