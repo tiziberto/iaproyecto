@@ -15,13 +15,21 @@
 
 ---
 
-> **Entrega del Trabajo Final de Tiziano Bertorello.** Este repositorio es un fork del proyecto del grupo, [Marcouzis11/iaproyecto](https://github.com/Marcouzis11/iaproyecto). La base es del grupo y llega hasta el tag `base-final`: la preparación de los datos, los modelos A, B, control y C, la demo y las pruebas. Este fork le suma mi mejora individual, **llegar a F1 0,80**:
+> **Entrega del Trabajo Final de Tiziano Bertorello.** Este repositorio es un fork del proyecto del grupo, [Marcouzis11/iaproyecto](https://github.com/Marcouzis11/iaproyecto). La base es del grupo y llega hasta el tag `base-final`: la preparación de los datos, los modelos A, B, control y C, la demo y las pruebas. Este fork le suma mi trabajo individual para el final:
 >
-> - [Informe de la mejora](docs/INFORME_MEJORA_F1_080.md): qué se probó, qué funcionó, qué no y por qué.
-> - [Registro técnico](docs/MEJORA_F1_080.md): el protocolo, los comandos y los resultados de cada variante.
-> - **Resultado:** el ensamble de B con la EfficientNet-B0 de Marcos llega a F1 0,765 en test, contra 0,744 de B. No alcanza 0,80.
+> **Mejora entregada: detectar tres hallazgos** ([documento](docs/MEJORA_TRES_HALLAZGOS.md)). El sistema pasa de detectar derrame pleural a detectar también cardiomegalia y neumotórax, con un modelo por hallazgo, el mismo protocolo que B y el test de cada hallazgo nuevo abierto una sola vez:
 >
-> El mismo trabajo está en la rama `mejora/f1-080`, que es la que va al repositorio del grupo por pull request. La instalación y los comandos de abajo sirven igual para este fork.
+> | Hallazgo | AUC en test (IC 95%) | F1 en test (IC 95%) |
+> |---|---|---|
+> | Derrame pleural (modelo B, del grupo) | 0,869 (0,858 a 0,880) | 0,744 (0,726 a 0,761) |
+> | Cardiomegalia | 0,928 (0,911 a 0,945) | 0,831 (0,795 a 0,862) |
+> | Neumotórax | 0,856 (0,834 a 0,877) | 0,726 (0,695 a 0,754) |
+>
+> `rx-predecir --hallazgos` y `rx-probar` informan los tres hallazgos de cada radiografía (ver [Uso](#uso)).
+>
+> **Primer intento: llegar a F1 0,80 en derrame pleural** ([informe](docs/INFORME_MEJORA_F1_080.md) y [registro técnico](docs/MEJORA_F1_080.md)). Se probaron seis variantes y no se llegó: el mejor modelo, un ensamble de B con la EfficientNet-B0 de Marcos, quedó en F1 0,765 en test. El informe explica qué se probó, qué funcionó, qué no y por qué.
+>
+> Las dos mejoras están también en las ramas `mejora/tres-hallazgos` y `mejora/f1-080`, que son las que van al repositorio del grupo por pull request. La instalación y los comandos de abajo sirven igual para este fork.
 
 ---
 
@@ -252,7 +260,7 @@ Los cuatro modelos están en git con sus pesos (28 MB cada uno), sus prediccione
 ### Pasos
 
 ```bash
-# 1. Cloná el repositorio (este fork, con la mejora de F1 0,80)
+# 1. Cloná el repositorio (este fork, con las mejoras de Tiziano)
 git clone https://github.com/tiziberto/iaproyecto.git
 cd iaproyecto
 
@@ -272,7 +280,7 @@ Instalación verificada desde cero en macOS (Apple M4, Python 3.11) y en Windows
 
 **Variables de entorno:** no hace falta ninguna; las rutas y parámetros están en `configs/`. [`.env.example`](.env.example) lista las opcionales de Python y PyTorch, sin claves. El dispositivo se elige solo (CUDA, MPS o CPU) y se fuerza con `--dispositivo cpu`.
 
-**Comprobar la instalación:** `python -m unittest discover -s tests` corre 83 pruebas en alrededor de un minuto, sin el dataset: usan datos sintéticos, el modelo final con las radiografías de ejemplo y las predicciones versionadas ([detalle](docs/VALIDACION.md)).
+**Comprobar la instalación:** `python -m unittest discover -s tests` corre 89 pruebas en alrededor de un minuto, sin el dataset: usan datos sintéticos, el modelo final con las radiografías de ejemplo y las predicciones versionadas ([detalle](docs/VALIDACION.md)).
 
 **Integración continua:** en cada push y pull request, GitHub Actions instala el proyecto con las versiones fijadas, corre estas pruebas, recalcula con `rx-recalcular` todos los resultados y ejecuta `rx-predecir` con los cuatro modelos sobre las radiografías de ejemplo. Corre en Ubuntu con Python 3.11 y en Windows con Python 3.13 ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)).
 
@@ -291,6 +299,19 @@ rx-predecir --json examples/radiografias/00022899_024.png
 - Sin `--json` imprime una línea por imagen (ver [Demo](#demo)); con `--json`, el modelo, el umbral y, por imagen, el puntaje, si es positiva y la clase. `--salida archivo.csv` lo guarda en CSV.
 - Acepta PNG, JPEG y TIFF. Si un archivo no se puede leer, termina con un mensaje `error:` y código 1.
 - `--modelo` permite usar otro modelo; por defecto usa `models/modelo_b_densenet121_v1`.
+- `--hallazgos` usa los tres modelos finales (derrame pleural, cardiomegalia y neumotórax) y da, para cada radiografía, el puntaje y la decisión de cada hallazgo, cada uno con su umbral:
+
+  ```bash
+  rx-predecir --hallazgos examples/radiografias/*.png
+  ```
+
+  ```text
+  3 modelos · umbrales elegidos en validación: Effusion 0.414 · Cardiomegaly 0.512 · Pneumothorax 0.233
+  00000643_006.png  Effusion 0.575 sí · Cardiomegaly 0.014 no · Pneumothorax 0.394 sí
+  00004526_023.png  Effusion 0.345 no · Cardiomegaly 0.930 sí · Pneumothorax 0.124 no
+  00022899_024.png  Effusion 0.940 sí · Cardiomegaly 0.223 no · Pneumothorax 0.963 sí
+  00030344_002.png  Effusion 0.186 no · Cardiomegaly 0.115 no · Pneumothorax 0.408 sí
+  ```
 - Solo tiene sentido con radiografías de tórax PA.
 
 ### 2. Probar el modelo en el navegador
@@ -299,7 +320,7 @@ rx-predecir --json examples/radiografias/00022899_024.png
 rx-probar
 ```
 
-Abre una página local (http://127.0.0.1:8765) donde se arrastran radiografías y se ve, para cada una, el puntaje, la clase y un mapa de calor (Grad-CAM) con las zonas que más empujan el puntaje hacia derrame. Un control permite mover el umbral y ver cómo cambia la decisión. Todo corre en la computadora: las imágenes no se suben a internet. Usa la misma transformación y el mismo umbral que `rx-predecir`; `--puerto` cambia el puerto y `--no-abrir` evita abrir el navegador.
+Abre una página local (http://127.0.0.1:8765) donde se arrastran radiografías y se ve, para cada una, el puntaje y la decisión de los tres hallazgos (derrame pleural, cardiomegalia y neumotórax) y un mapa de calor (Grad-CAM) con las zonas que más empujan el puntaje del hallazgo elegido. Un selector elige el hallazgo y una barra mueve su umbral, para ver cómo cambia la decisión. Todo corre en la computadora: las imágenes no se suben a internet. Usa la misma transformación y el mismo umbral que `rx-predecir`; `--puerto` cambia el puerto y `--no-abrir` evita abrir el navegador.
 
 ### 3. Recalcular los resultados sin NIH
 
@@ -309,10 +330,10 @@ rx-recalcular
 
 ```text
 modelo_b_densenet121_v1 · test · 4390 imágenes · F1 0.744 (0.726 a 0.761) · AUC 0.869 · recall 93.1% · especificidad 61.8% · coincide
-26 de 26 resultados coinciden con sus report.json.
+30 de 30 resultados coinciden con sus report.json.
 ```
 
-Cada evaluación guarda una fila por imagen en `models/<modelo>/evaluacion_<conjunto>/predicciones_<conjunto>.csv`: nombre, paciente, etiqueta, puntaje y decisión. `rx-recalcular` rehace con esos CSV las métricas, los intervalos por paciente y las comparaciones pareadas, con el mismo código que `rx-evaluar` y `rx-comparar`, y termina con error si algún número no coincide con su `report.json`. Son 16 evaluaciones y 10 comparaciones. De la base son 7 evaluaciones (A, B, control y C en validación; B, control y C en test, porque se eligió B antes de abrirlo) y 3 comparaciones; las otras 9 y 7 son de la mejora de F1 0,80 ([informe](docs/INFORME_MEJORA_F1_080.md)). Para otros cortes, como edad o sexo, se cruzan los CSV por nombre de imagen con `Data_Entry_2017_v2020.csv` de NIH (9 MB).
+Cada evaluación guarda una fila por imagen en `models/<modelo>/evaluacion_<conjunto>/predicciones_<conjunto>.csv`: nombre, paciente, etiqueta, puntaje y decisión. `rx-recalcular` rehace con esos CSV las métricas, los intervalos por paciente y las comparaciones pareadas, con el mismo código que `rx-evaluar` y `rx-comparar`, y termina con error si algún número no coincide con su `report.json`. Son 20 evaluaciones y 10 comparaciones. De la base son 7 evaluaciones (A, B, control y C en validación; B, control y C en test, porque se eligió B antes de abrirlo) y 3 comparaciones. La mejora de F1 0,80 suma 9 evaluaciones y 7 comparaciones ([informe](docs/INFORME_MEJORA_F1_080.md)), y la de tres hallazgos, validación y test de cardiomegalia y de neumotórax ([documento](docs/MEJORA_TRES_HALLAZGOS.md)). Para otros cortes, como edad o sexo, se cruzan los CSV por nombre de imagen con `Data_Entry_2017_v2020.csv` de NIH (9 MB).
 
 ### 4. Usar los modelos A, control y C
 
@@ -321,7 +342,7 @@ rx-predecir --modelo models/modelo_c_v2_densenet121 examples/radiografias/*.png
 rx-probar --modelo models/modelo_a_densenet121_v1
 ```
 
-Los pesos de los cuatro modelos vienen en el repositorio, en `models/<modelo>/modelo.pt`, con el umbral que cada uno eligió en validación. `--modelo` los cambia en `rx-predecir` y en `rx-probar`; sin esa opción se usa el modelo final (B).
+Los pesos de los cuatro modelos vienen en el repositorio, en `models/<modelo>/modelo.pt`, con el umbral que cada uno eligió en validación. En este fork vienen también los de cardiomegalia y neumotórax. `--modelo` los cambia en `rx-predecir` y en `rx-probar`; sin esa opción se usa el modelo final (B).
 
 ### 5. Entrenar y evaluar
 
@@ -361,7 +382,7 @@ Cada integrante toma una mejora, la trabaja en su fork y la compara contra el mo
 | Marcos Agustín García Mombello | Otra arquitectura (EfficientNet-B0) | Si DenseNet121 era la mejor opción para estos datos |
 | Martin Mousist | Modelo B con 3 semillas | Cuánto cambia el resultado entre entrenamientos |
 
-Las tres parten del tag `base-final`. La de Tiziano está en este fork: [informe](docs/INFORME_MEJORA_F1_080.md) y [registro técnico](docs/MEJORA_F1_080.md). Cómo se organizan los forks, los datos compartidos y las reglas para que los resultados sean comparables está en [mejoras para el final](docs/MEJORAS_FINAL.md).
+Las tres parten del tag `base-final`. Las de Tiziano están en este fork: [tres hallazgos](docs/MEJORA_TRES_HALLAZGOS.md) y el intento de [F1 0,80](docs/INFORME_MEJORA_F1_080.md). Cómo se organizan los forks, los datos compartidos y las reglas para que los resultados sean comparables está en [mejoras para el final](docs/MEJORAS_FINAL.md).
 
 ---
 
