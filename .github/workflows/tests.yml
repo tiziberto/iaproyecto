@@ -70,6 +70,19 @@ jobs:
             rx-predecir --modelo models/$modelo examples/radiografias/*.png
           done
 
+      - name: Tres hallazgos · rx-predecir --hallazgos sobre las radiografías de ejemplo
+        run: |
+          rx-predecir --hallazgos examples/radiografias/*.png
+          rx-predecir --hallazgos --json examples/radiografias/*.png > hallazgos.json
+          python - <<'EOF'
+          import json
+          resultado = json.load(open('hallazgos.json', encoding='utf-8'))
+          hallazgos = [h['hallazgo'] for h in resultado['hallazgos']]
+          assert hallazgos == ['Effusion', 'Cardiomegaly', 'Pneumothorax'], hallazgos
+          assert all(len(p['hallazgos']) == 3 for p in resultado['predicciones'])
+          print('Cada radiografía de ejemplo tiene el puntaje de los tres hallazgos.')
+          EOF
+
       - name: MVP · error claro con un archivo que no es imagen
         run: |
           if rx-predecir README.md; then

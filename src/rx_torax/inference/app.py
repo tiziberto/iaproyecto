@@ -1,8 +1,10 @@
-"""rx-probar: página local para probar el modelo subiendo radiografías desde el navegador.
+"""rx-probar: página local para probar los modelos subiendo radiografías desde el navegador.
 
-Levanta un servidor solo en esta computadora (127.0.0.1) con la misma transformación y el mismo umbral
-que rx-predecir. Además del puntaje devuelve un mapa de calor (Grad-CAM) con las zonas que más empujan
-el puntaje hacia derrame: sirve para ver dónde mira el modelo, no es una segmentación ni un diagnóstico.
+Levanta un servidor solo en esta computadora (127.0.0.1) con la misma transformación y los mismos umbrales
+que rx-predecir. Por defecto usa los tres modelos finales, uno por hallazgo (derrame pleural, cardiomegalia
+y neumotórax); --modelo, que se puede repetir, elige otros. Además del puntaje, cada hallazgo devuelve un
+mapa de calor (Grad-CAM) con las zonas que más empujan su puntaje: sirve para ver dónde mira el modelo,
+no es una segmentación ni un diagnóstico.
 """
 
 import argparse
@@ -23,7 +25,7 @@ from PIL import Image, UnidentifiedImageError
 from torch.nn import functional as F
 
 from rx_torax.evaluation.evaluate import load_model
-from rx_torax.inference.predict import DEFAULT_MODEL
+from rx_torax.inference.predict import DEFAULT_MODEL, FINDING_MODELS
 from rx_torax.preprocessing.images import transform
 from rx_torax.training.model import to_input
 from rx_torax.training.train import pick_device
@@ -96,6 +98,34 @@ class Analizador:
                 'mapa': png_base64(superponer(imagen, mapa))}
 
 
+class Hallazgos:
+    """Un Analizador por hallazgo sobre la misma radiografía.
+
+    Las respuestas conservan arriba los campos del primer hallazgo, como las de un solo modelo, y suman la
+    lista 'hallazgos' con todos, en el orden de los modelos.
+    """
+
+    def __init__(self, analizadores, device='auto'):
+        self.analizadores = [a if isinstance(a, Analizador) else Analizador(a, device) for a in analizadores]
+        if not self.analizadores:
+            raise ValueError('Hace falta al menos un modelo')
+        targets = [a.artifact['target'] for a in self.analizadores]
+        repetidos = sorted({t for t in targets if targets.count(t) > 1})
+        if repetidos:
+            raise ValueError(f'Hay dos modelos para el mismo hallazgo: {", ".join(repetidos)}')
+
+    def info(self):
+        return self.analizadores[0].info() | {'hallazgos': [a.info() for a in self.analizadores]}
+
+    def analizar(self, datos):
+        resultados = []
+        for analizador in self.analizadores:
+            resultado = analizador.analizar(datos)
+            resultados.append(resultado | {'hallazgo': analizador.artifact['target'],
+                                           'modelo': analizador.model_dir.name})
+        return resultados[0] | {'hallazgos': [{k: v for k, v in r.items() if k != 'entrada'} for r in resultados]}
+
+
 class Manejador(BaseHTTPRequestHandler):
     analizador = None
     pagina = b''
@@ -143,19 +173,24 @@ class Manejador(BaseHTTPRequestHandler):
 
 def crear_servidor(analizador, puerto=8765, host='127.0.0.1'):
     """Servidor listo para serve_forever(); con puerto 0 el sistema elige uno libre."""
+    if isinstance(analizador, Analizador):
+        analizador = Hallazgos([analizador])
     manejador = type('ManejadorDelModelo', (Manejador,), {'analizador': analizador, 'pagina': PAGINA.read_bytes()})
     return ThreadingHTTPServer((host, puerto), manejador)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--modelo', type=Path, default=DEFAULT_MODEL, help=f'Carpeta con modelo.pt (por defecto {DEFAULT_MODEL})')
+    parser.add_argument('--modelo', type=Path, action='append',
+                        help='Carpeta con modelo.pt; se puede repetir, un modelo por hallazgo (por defecto '
+                             + ', '.join(str(m) for m in FINDING_MODELS) + ')')
     parser.add_argument('--puerto', type=int, default=8765, help='Puerto local (por defecto 8765)')
     parser.add_argument('--dispositivo', default='auto', choices=['auto', 'cpu', 'mps', 'cuda'], help='Dónde corre el modelo')
     parser.add_argument('--no-abrir', action='store_true', help='No abrir el navegador automáticamente')
     args = parser.parse_args()
+    modelos = args.modelo or list(FINDING_MODELS)
     try:
-        analizador = Analizador(args.modelo, args.dispositivo)
+        analizador = Hallazgos(modelos, args.dispositivo)
     except ValueError as error:
         print(f'error: {error}', file=sys.stderr)
         raise SystemExit(1) from None
@@ -165,7 +200,8 @@ def main():
         print(f'error: no se pudo usar el puerto {args.puerto} ({error}). Probá con --puerto y otro número.', file=sys.stderr)
         raise SystemExit(1) from None
     url = f'http://127.0.0.1:{servidor.server_port}/'
-    print(f'Página lista en {url}  ·  modelo {args.modelo.name}, umbral {analizador.artifact["threshold"]:.3f}  ·  Ctrl+C para cerrar')
+    umbrales = ', '.join(f'{a.artifact["target"]} {a.artifact["threshold"]:.3f}' for a in analizador.analizadores)
+    print(f'Página lista en {url}  ·  umbrales {umbrales}  ·  Ctrl+C para cerrar')
     if not args.no_abrir:
         webbrowser.open(url)
     try:
