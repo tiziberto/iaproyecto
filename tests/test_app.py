@@ -7,15 +7,17 @@ radiografías de ejemplo como lo hace la página.
 import base64
 import io
 import json
+import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
 
+import torch
 from PIL import Image
 
-from rx_torax.inference.app import Analizador, crear_servidor
+from rx_torax.inference.app import Analizador, Hallazgos, crear_servidor
 from rx_torax.inference.predict import DEFAULT_MODEL
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,6 +73,32 @@ class AppTests(unittest.TestCase):
         self.assertIn('PNG, JPEG o TIFF', result['error'])
         status, result = self.post(b'')
         self.assertEqual(status, 400)
+
+
+class SeveralFindingsTests(unittest.TestCase):
+    """Dos modelos sobre la misma radiografía: B y una copia de B con otro hallazgo y otro umbral."""
+
+    def test_each_finding_gets_its_score_threshold_and_heat_map(self):
+        with tempfile.TemporaryDirectory() as temp:
+            artifact = torch.load(ROOT / DEFAULT_MODEL / 'modelo.pt', map_location='cpu', weights_only=True)
+            copia = Path(temp) / 'copia'
+            copia.mkdir()
+            torch.save(artifact | {'target': 'Cardiomegaly', 'threshold': 0.99}, copia / 'modelo.pt')
+            hallazgos = Hallazgos([ROOT / DEFAULT_MODEL, copia], 'cpu')
+            info = hallazgos.info()
+            self.assertEqual([h['hallazgo'] for h in info['hallazgos']], ['Effusion', 'Cardiomegaly'])
+            self.assertEqual(info['hallazgo'], 'Effusion')
+            resultado = hallazgos.analizar((EXAMPLES / '00022899_024.png').read_bytes())
+        self.assertAlmostEqual(resultado['puntaje'], DOCUMENTED['00022899_024.png'], delta=0.001)
+        derrame, cardiomegalia = resultado['hallazgos']
+        self.assertEqual((derrame['hallazgo'], cardiomegalia['hallazgo']), ('Effusion', 'Cardiomegaly'))
+        self.assertAlmostEqual(derrame['puntaje'], cardiomegalia['puntaje'], places=6)
+        self.assertTrue(derrame['positivo'])
+        self.assertFalse(cardiomegalia['positivo'])
+        self.assertTrue(cardiomegalia['mapa'].startswith('data:image/png;base64,'))
+        self.assertNotIn('entrada', cardiomegalia)
+        with self.assertRaisesRegex(ValueError, 'mismo hallazgo'):
+            Hallazgos([ROOT / DEFAULT_MODEL, ROOT / DEFAULT_MODEL], 'cpu')
 
 
 if __name__ == '__main__':

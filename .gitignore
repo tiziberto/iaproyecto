@@ -27,6 +27,9 @@ venv/
 !/models/modelo_b_densenet121_v1/modelo.pt
 !/models/modelo_control_v2_densenet121/modelo.pt
 !/models/modelo_c_v2_densenet121/modelo.pt
+# Los dos hallazgos que se suman a Effusion (mejora de tres hallazgos), para rx-predecir --hallazgos y rx-probar.
+!/models/modelo_cardiomegalia/modelo.pt
+!/models/modelo_neumotorax/modelo.pt
 # Reportes livianos de todos los modelos y comparaciones (trazabilidad de experimentos).
 !/models/*/report.json
 !/models/*/historial.csv

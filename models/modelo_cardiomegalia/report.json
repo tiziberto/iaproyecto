@@ -1,0 +1,89 @@
+{
+  "created_at": "2026-11-29T23:51:20.917911+00:00",
+  "config": {
+    "architecture": "densenet121",
+    "pretrained": true,
+    "epochs": 15,
+    "patience": 4,
+    "batch_size": 32,
+    "learning_rate": 0.0001,
+    "weight_decay": 0.0001,
+    "augmentation": true,
+    "repeat_positives": 3,
+    "seed": 42,
+    "device": "auto",
+    "accumulation_steps": 1,
+    "multilabel": false,
+    "data": "data/processed/nih_cardiomegalia_pa_v1",
+    "output": "models/modelo_cardiomegalia"
+  },
+  "limit": null,
+  "device": "mps",
+  "versions": {
+    "torch": "2.15.0",
+    "torchvision": "0.29.2",
+    "numpy": "2.3.5"
+  },
+  "train_images": 5313,
+  "train_samples_per_epoch": 7245,
+  "train_positive_fraction": 0.4,
+  "outputs": [
+    "Cardiomegaly"
+  ],
+  "val_images": 425,
+  "best_epoch": 1,
+  "epochs_run": 5,
+  "train_seconds": 1638.0618501671124,
+  "val": {
+    "auc": 0.9300115340253748,
+    "threshold": 0.5119544863700867,
+    "tp": 151,
+    "fp": 38,
+    "fn": 19,
+    "tn": 217,
+    "accuracy": 0.8658823529411764,
+    "precision": 0.798941798941799,
+    "recall": 0.888235294117647,
+    "specificity": 0.8509803921568627,
+    "f1": 0.841225626740947
+  },
+  "val_threshold_0_5": {
+    "threshold": 0.5,
+    "tp": 151,
+    "fp": 39,
+    "fn": 19,
+    "tn": 216,
+    "accuracy": 0.8635294117647059,
+    "precision": 0.7947368421052632,
+    "recall": 0.888235294117647,
+    "specificity": 0.8470588235294118,
+    "f1": 0.8388888888888889
+  },
+  "val_baselines": {
+    "always_positive": {
+      "threshold": 1.0,
+      "tp": 170,
+      "fp": 255,
+      "fn": 0,
+      "tn": 0,
+      "accuracy": 0.4,
+      "precision": 0.4,
+      "recall": 1.0,
+      "specificity": 0.0,
+      "f1": 0.5714285714285714
+    },
+    "always_negative": {
+      "threshold": 1.0,
+      "tp": 0,
+      "fp": 0,
+      "fn": 170,
+      "tn": 255,
+      "accuracy": 0.6,
+      "precision": 0.0,
+      "recall": 0.0,
+      "specificity": 1.0,
+      "f1": 0.0
+    }
+  },
+  "note": "El umbral se eligió con val, así que estas métricas son optimistas. Test no se usó."
+}

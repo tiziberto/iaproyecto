@@ -13,7 +13,7 @@ import torch
 from PIL import Image
 
 from rx_torax.evaluation.evaluate import load_model, score
-from rx_torax.inference.predict import predict
+from rx_torax.inference.predict import predict, predict_findings
 from rx_torax.preprocessing.images import transform
 from rx_torax.training.train import DEFAULTS, train
 
@@ -88,6 +88,47 @@ class PredictionTests(unittest.TestCase):
         for item, row in zip(output['predicciones'], rows):
             self.assertAlmostEqual(item['puntaje'], row['score'], places=5)
             self.assertEqual(item['positivo'], bool(row['predicted']))
+
+    def copy_as(self, target, threshold):
+        """Mismo modelo con otro hallazgo y otro umbral: mismos puntajes, decisiones propias."""
+        artifact = torch.load(self.model / 'modelo.pt', map_location='cpu', weights_only=True)
+        folder = self.root / f'modelo_{target}'
+        folder.mkdir()
+        torch.save(artifact | {'target': target, 'threshold': threshold}, folder / 'modelo.pt')
+        return folder
+
+    def test_several_findings_use_each_model_threshold(self):
+        other = self.copy_as('Cardiomegaly', 0.0)
+        images = self.paths['val'][:3]
+        (rows, artifact), (other_rows, other_artifact) = predict_findings([self.model, other], images, 'cpu')
+        self.assertEqual([artifact['target'], other_artifact['target']], ['Effusion', 'Cardiomegaly'])
+        for row, other_row in zip(rows, other_rows):
+            self.assertAlmostEqual(row['score'], other_row['score'], places=6)
+            self.assertEqual(row['predicted'], int(row['score'] >= artifact['threshold']))
+            self.assertEqual(other_row['predicted'], 1)
+        with self.assertRaisesRegex(ValueError, 'mismo hallazgo'):
+            predict_findings([self.model, self.model], images, 'cpu')
+
+    def test_command_with_several_findings(self):
+        other = self.copy_as('Cardiomegaly', 0.0)
+        output = self.root / 'hallazgos.csv'
+        command = [sys.executable, '-m', 'rx_torax.inference.predict', '--modelo', str(self.model),
+                   '--modelo', str(other), '--dispositivo', 'cpu', *map(str, self.paths['val'][:2])]
+        printed = subprocess.run(command + ['--salida', str(output)], capture_output=True, text=True, check=True)
+        self.assertIn('2 modelos', printed.stdout)
+        self.assertIn('Cardiomegaly', printed.stdout)
+        with output.open(newline='', encoding='utf-8') as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(set(rows[0]), {'image', 'Effusion_score', 'Effusion_predicted',
+                                        'Cardiomegaly_score', 'Cardiomegaly_predicted'})
+        result = json.loads(subprocess.run(command + ['--json'], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual([h['hallazgo'] for h in result['hallazgos']], ['Effusion', 'Cardiomegaly'])
+        self.assertEqual(len(result['predicciones']), 2)
+        for item in result['predicciones']:
+            effusion, cardiomegaly = item['hallazgos']
+            self.assertAlmostEqual(effusion['puntaje'], cardiomegaly['puntaje'], places=6)
+            self.assertTrue(cardiomegaly['positivo'])
 
     def test_command_reports_errors_without_traceback(self):
         bad = self.root / 'informe.png'

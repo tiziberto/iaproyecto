@@ -1,0 +1,198 @@
+{
+  "created_at": "2026-11-29T23:52:00.782613+00:00",
+  "model": "models/modelo_cardiomegalia",
+  "data": "data/processed/nih_cardiomegalia_pa_v1",
+  "split": "val",
+  "device": "mps",
+  "versions": {
+    "torch": "2.15.0",
+    "torchvision": "0.29.2",
+    "numpy": "2.3.5"
+  },
+  "target": "Cardiomegaly",
+  "images": 425,
+  "patients": 363,
+  "positives": 170,
+  "threshold": 0.5119544863700867,
+  "threshold_source": "validación, guardado en modelo.pt",
+  "metrics": {
+    "auc": 0.9300115340253748,
+    "threshold": 0.5119544863700867,
+    "tp": 151,
+    "fp": 38,
+    "fn": 19,
+    "tn": 217,
+    "accuracy": 0.8658823529411764,
+    "precision": 0.798941798941799,
+    "recall": 0.888235294117647,
+    "specificity": 0.8509803921568627,
+    "f1": 0.841225626740947
+  },
+  "intervals_95": {
+    "auc": [
+      0.9031222915631484,
+      0.9548858760501833
+    ],
+    "f1": [
+      0.8,
+      0.8787138531163687
+    ],
+    "recall": [
+      0.8344370860927153,
+      0.9367816091954023
+    ],
+    "specificity": [
+      0.8045914542728636,
+      0.8961748927038626
+    ],
+    "precision": [
+      0.7437048631133811,
+      0.8520415710662963
+    ]
+  },
+  "bootstrap": {
+    "unit": "patient",
+    "rounds": 2000,
+    "seed": 42,
+    "valid_rounds": 2000
+  },
+  "metrics_threshold_0_5": {
+    "threshold": 0.5,
+    "tp": 151,
+    "fp": 39,
+    "fn": 19,
+    "tn": 216,
+    "accuracy": 0.8635294117647059,
+    "precision": 0.7947368421052632,
+    "recall": 0.888235294117647,
+    "specificity": 0.8470588235294118,
+    "f1": 0.8388888888888889
+  },
+  "baselines": {
+    "always_positive": {
+      "threshold": 1.0,
+      "tp": 170,
+      "fp": 255,
+      "fn": 0,
+      "tn": 0,
+      "accuracy": 0.4,
+      "precision": 0.4,
+      "recall": 1.0,
+      "specificity": 0.0,
+      "f1": 0.5714285714285714
+    },
+    "always_negative": {
+      "threshold": 1.0,
+      "tp": 0,
+      "fp": 0,
+      "fn": 170,
+      "tn": 255,
+      "accuracy": 0.6,
+      "precision": 0.0,
+      "recall": 0.0,
+      "specificity": 1.0,
+      "f1": 0.0
+    }
+  },
+  "at_prevalence": [
+    {
+      "prevalence": 0.098,
+      "precision": 0.3930550882722716,
+      "f1": 0.544959061168874
+    },
+    {
+      "prevalence": 0.158,
+      "precision": 0.5279642388209432,
+      "f1": 0.6622745736677985
+    }
+  ],
+  "subgroups": {
+    "negativos_sin_hallazgos": {
+      "images": 336,
+      "positives": 170,
+      "auc": 0.936392629340893,
+      "recall": 0.888235294117647,
+      "specificity": 0.8674698795180723
+    },
+    "negativos_con_otros_hallazgos": {
+      "images": 259,
+      "positives": 170,
+      "auc": 0.918109715796431,
+      "recall": 0.888235294117647,
+      "specificity": 0.8202247191011236
+    },
+    "positivos_sin_otros_hallazgos": {
+      "images": 335,
+      "positives": 80,
+      "auc": 0.9350490196078431,
+      "recall": 0.9,
+      "specificity": 0.8509803921568627
+    },
+    "positivos_con_otros_hallazgos": {
+      "images": 345,
+      "positives": 90,
+      "auc": 0.9255337690631809,
+      "recall": 0.8777777777777778,
+      "specificity": 0.8509803921568627
+    },
+    "sexo_F": {
+      "images": 209,
+      "positives": 101,
+      "auc": 0.9246424642464246,
+      "recall": 0.900990099009901,
+      "specificity": 0.7870370370370371
+    },
+    "sexo_M": {
+      "images": 216,
+      "positives": 69,
+      "auc": 0.9247757073844031,
+      "recall": 0.8695652173913043,
+      "specificity": 0.8979591836734694
+    },
+    "edad_menor_40": {
+      "images": 146,
+      "positives": 51,
+      "auc": 0.9240454076367389,
+      "recall": 0.8627450980392157,
+      "specificity": 0.9052631578947369
+    },
+    "edad_40_59": {
+      "images": 182,
+      "positives": 74,
+      "auc": 0.9348098098098098,
+      "recall": 0.8918918918918919,
+      "specificity": 0.8611111111111112
+    },
+    "edad_60_o_mas": {
+      "images": 97,
+      "positives": 45,
+      "auc": 0.9273504273504274,
+      "recall": 0.9111111111111111,
+      "specificity": 0.7307692307692307
+    },
+    "seguimiento_0": {
+      "images": 200,
+      "positives": 89,
+      "auc": 0.9557647535175625,
+      "recall": 0.898876404494382,
+      "specificity": 0.8828828828828829
+    },
+    "seguimiento_1_9": {
+      "images": 188,
+      "positives": 67,
+      "auc": 0.9257431849019366,
+      "recall": 0.8955223880597015,
+      "specificity": 0.8181818181818182
+    },
+    "seguimiento_10_o_mas": {
+      "images": 37,
+      "positives": 14,
+      "auc": 0.7981366459627329,
+      "recall": 0.7857142857142857,
+      "specificity": 0.8695652173913043
+    }
+  },
+  "subgroups_note": "Los grupos por hallazgo comparan esa parte de una clase contra toda la otra.",
+  "milliseconds_per_image_batch": 23.77770215765957,
+  "milliseconds_per_image_cpu": 25.158125557936728
+}

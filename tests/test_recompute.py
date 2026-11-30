@@ -31,7 +31,7 @@ class RecomputeTests(unittest.TestCase):
     def test_every_versioned_result_is_reproduced(self):
         evaluations = [key for key, r in self.results.items() if r['kind'] == 'evaluación']
         comparisons = [key for key, r in self.results.items() if r['kind'] == 'comparación']
-        self.assertEqual(len(evaluations), 16)
+        self.assertEqual(len(evaluations), 20)
         self.assertEqual(len(comparisons), 10)
         for key, result in self.results.items():
             with self.subTest(resultado=key):
@@ -58,6 +58,13 @@ class RecomputeTests(unittest.TestCase):
         self.assertEqual(round(evaluation('modelo_d_efficientnet_b0', 'val')[0]['f1'], 3), 0.794)
         self.assertEqual(round(evaluation('ensamble_b_d', 'val')[0]['f1'], 3), 0.804)
         self.assertEqual(round(evaluation('modelo_b_ap14', 'val')[0]['f1'], 3), 0.803)
+        metrics, ranges = evaluation('modelo_cardiomegalia', 'test')
+        self.assertEqual((round(metrics['auc'], 3), round(metrics['f1'], 3)), (0.928, 0.831))
+        self.assertGreater(ranges['auc'][0], 0.85)
+        self.assertGreater(ranges['f1'][0], 0.70)
+        metrics, ranges = evaluation('modelo_neumotorax', 'test')
+        self.assertEqual((round(metrics['auc'], 3), round(metrics['f1'], 3)), (0.856, 0.726))
+        self.assertEqual([round(value, 3) for value in ranges['f1']], [0.695, 0.754])
         self.assertEqual(round(evaluation('modelo_d_efficientnet_b0', 'test')[0]['f1'], 3), 0.759)
         metrics, ranges = evaluation('ensamble_b_d', 'test')
         self.assertEqual(round(metrics['f1'], 3), 0.765)
@@ -72,7 +79,7 @@ class RecomputeTests(unittest.TestCase):
 
     def test_predictions_publish_score_label_and_patient(self):
         paths = sorted(MODELS.glob('*/evaluacion_*/predicciones_*.csv'))
-        self.assertEqual(len(paths), 16)
+        self.assertEqual(len(paths), 20)
         for path in paths:
             with self.subTest(archivo=str(path.relative_to(ROOT))):
                 rows = read_rows(path)
