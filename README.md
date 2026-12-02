@@ -17,7 +17,7 @@
 
 > **Entrega del Trabajo Final de Tiziano Bertorello.** Este repositorio es un fork del proyecto del grupo, [Marcouzis11/iaproyecto](https://github.com/Marcouzis11/iaproyecto). La base es del grupo y llega hasta el tag `base-final`: la preparación de los datos, los modelos A, B, control y C, la demo y las pruebas. Este fork le suma mi trabajo individual para el final:
 >
-> **Mejora entregada: detectar tres hallazgos** ([documento](docs/MEJORA_TRES_HALLAZGOS.md)). El sistema pasa de detectar derrame pleural a detectar también cardiomegalia y neumotórax, con un modelo por hallazgo, el mismo protocolo que B y el test de cada hallazgo nuevo abierto una sola vez:
+> **Mejora entregada: detectar tres hallazgos** ([informe](docs/INFORME_MEJORA_TRES_HALLAZGOS.md) y [registro técnico](docs/MEJORA_TRES_HALLAZGOS.md)). El sistema pasa de detectar derrame pleural a detectar también cardiomegalia y neumotórax, con un modelo por hallazgo, el mismo protocolo que B y el test de cada hallazgo nuevo abierto una sola vez:
 >
 > | Hallazgo | AUC en test (IC 95%) | F1 en test (IC 95%) |
 > |---|---|---|
@@ -25,7 +25,7 @@
 > | Cardiomegalia | 0,928 (0,911 a 0,945) | 0,831 (0,795 a 0,862) |
 > | Neumotórax | 0,856 (0,834 a 0,877) | 0,726 (0,695 a 0,754) |
 >
-> `rx-predecir --hallazgos` y `rx-probar` informan los tres hallazgos de cada radiografía (ver [Uso](#uso)).
+> `rx-predecir --hallazgos` y `rx-probar` informan los tres hallazgos de cada radiografía (ver [Uso](#uso)). El informe explica por qué neumotórax marca de más en test y qué valen los tres modelos con la proporción real de casos.
 >
 > **Primer intento: llegar a F1 0,80 en derrame pleural** ([informe](docs/INFORME_MEJORA_F1_080.md) y [registro técnico](docs/MEJORA_F1_080.md)). Se probaron seis variantes y no se llegó: el mejor modelo, un ensamble de B con la EfficientNet-B0 de Marcos, quedó en F1 0,765 en test. El informe explica qué se probó, qué funcionó, qué no y por qué.
 >
@@ -333,7 +333,7 @@ modelo_b_densenet121_v1 · test · 4390 imágenes · F1 0.744 (0.726 a 0.761) ·
 30 de 30 resultados coinciden con sus report.json.
 ```
 
-Cada evaluación guarda una fila por imagen en `models/<modelo>/evaluacion_<conjunto>/predicciones_<conjunto>.csv`: nombre, paciente, etiqueta, puntaje y decisión. `rx-recalcular` rehace con esos CSV las métricas, los intervalos por paciente y las comparaciones pareadas, con el mismo código que `rx-evaluar` y `rx-comparar`, y termina con error si algún número no coincide con su `report.json`. Son 20 evaluaciones y 10 comparaciones. De la base son 7 evaluaciones (A, B, control y C en validación; B, control y C en test, porque se eligió B antes de abrirlo) y 3 comparaciones. La mejora de F1 0,80 suma 9 evaluaciones y 7 comparaciones ([informe](docs/INFORME_MEJORA_F1_080.md)), y la de tres hallazgos, validación y test de cardiomegalia y de neumotórax ([documento](docs/MEJORA_TRES_HALLAZGOS.md)). Para otros cortes, como edad o sexo, se cruzan los CSV por nombre de imagen con `Data_Entry_2017_v2020.csv` de NIH (9 MB).
+Cada evaluación guarda una fila por imagen en `models/<modelo>/evaluacion_<conjunto>/predicciones_<conjunto>.csv`: nombre, paciente, etiqueta, puntaje y decisión. `rx-recalcular` rehace con esos CSV las métricas, los intervalos por paciente y las comparaciones pareadas, con el mismo código que `rx-evaluar` y `rx-comparar`, y termina con error si algún número no coincide con su `report.json`. Son 20 evaluaciones y 10 comparaciones. De la base son 7 evaluaciones (A, B, control y C en validación; B, control y C en test, porque se eligió B antes de abrirlo) y 3 comparaciones. La mejora de F1 0,80 suma 9 evaluaciones y 7 comparaciones ([informe](docs/INFORME_MEJORA_F1_080.md)), y la de tres hallazgos, validación y test de cardiomegalia y de neumotórax ([informe](docs/INFORME_MEJORA_TRES_HALLAZGOS.md)). Para otros cortes, como edad o sexo, se cruzan los CSV por nombre de imagen con `Data_Entry_2017_v2020.csv` de NIH (9 MB).
 
 ### 4. Usar los modelos A, control y C
 
@@ -382,7 +382,7 @@ Cada integrante toma una mejora, la trabaja en su fork y la compara contra el mo
 | Marcos Agustín García Mombello | Otra arquitectura (EfficientNet-B0) | Si DenseNet121 era la mejor opción para estos datos |
 | Martin Mousist | Modelo B con 3 semillas | Cuánto cambia el resultado entre entrenamientos |
 
-Las tres parten del tag `base-final`. Las de Tiziano están en este fork: [tres hallazgos](docs/MEJORA_TRES_HALLAZGOS.md) y el intento de [F1 0,80](docs/INFORME_MEJORA_F1_080.md). Cómo se organizan los forks, los datos compartidos y las reglas para que los resultados sean comparables está en [mejoras para el final](docs/MEJORAS_FINAL.md).
+Las tres parten del tag `base-final`. Las de Tiziano están en este fork: [tres hallazgos](docs/INFORME_MEJORA_TRES_HALLAZGOS.md) y el intento de [F1 0,80](docs/INFORME_MEJORA_F1_080.md). Cómo se organizan los forks, los datos compartidos y las reglas para que los resultados sean comparables está en [mejoras para el final](docs/MEJORAS_FINAL.md).
 
 ---
 
