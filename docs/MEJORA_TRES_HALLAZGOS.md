@@ -2,6 +2,8 @@
 
 Responsable: Tiziano Bertorello. Rama `mejora/tres-hallazgos` del fork [tiziberto/iaproyecto](https://github.com/tiziberto/iaproyecto), que parte de `mejora/f1-080`.
 
+Este es el registro técnico, escrito a medida que se tomaba cada decisión. El resumen de qué se hizo, qué resultados dio y qué límites tiene está en el [informe de la mejora](INFORME_MEJORA_TRES_HALLAZGOS.md).
+
 ## Por qué esta mejora
 
 La primera mejora buscaba llegar a F1 0,80 en derrame pleural (Effusion) y no lo logró: el mejor modelo, el ensamble de B y D, quedó en F1 0,765 en test ([informe](INFORME_MEJORA_F1_080.md)). El docente pidió buscar otra mejora o enfocarse en otra parte del proyecto.
